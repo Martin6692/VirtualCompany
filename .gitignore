@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Umgebung und Geheimnisse
+.env
+*.local.json
+
+# Laufzeitdaten
+*.sqlite
+*.db
+logs/
+data/runtime/
+
+# KI-Modelle (werden per NFS verteilt, nicht ins Repo)
+models/
+*.gguf
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
