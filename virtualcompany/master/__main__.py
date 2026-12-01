@@ -1,0 +1,74 @@
+"""Startet den Master.
+
+    python -m virtualcompany.master --config config/welt.toml
+
+Zum Testen ohne Redis, mit Demo-Firma und Demo-Stadt:
+
+    python -m virtualcompany.master --broker memory --demo --autostart --host 127.0.0.1
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+
+from virtualcompany.common.config import ConfigError, load_config
+from virtualcompany.master.app import create_app
+from virtualcompany.master.bootstrap import build_world
+from virtualcompany.master.broker import make_broker
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m virtualcompany.master",
+                                 description="VirtualCompany Master: Welt, Markt, Ledger, Dashboard")
+    ap.add_argument("--config", default="config/welt.toml", help="Pfad zur Weltkonfiguration")
+    ap.add_argument("--db", help="Pfad zur SQLite-Datei (überschreibt die Konfiguration)")
+    ap.add_argument("--broker", choices=["redis", "memory"], help="Nachrichtenbus (überschreibt die Konfiguration)")
+    ap.add_argument("--host", help="Adresse des Web-Servers")
+    ap.add_argument("--port", type=int, help="Port des Web-Servers")
+    ap.add_argument("--demo", action="store_true", help="Demo-Firma und Demo-Stadt im Master mitlaufen lassen")
+    ap.add_argument("--autostart", action="store_true", help="Welt sofort starten")
+    ap.add_argument("--debug", action="store_true", help="ausführliches Log")
+    args = ap.parse_args(argv)
+
+    logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
+                        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    try:
+        config = load_config(args.config)
+    except ConfigError as e:
+        print(f"Fehler in der Konfiguration: {e}", file=sys.stderr)
+        return 2
+
+    broker = make_broker(args.broker or config.broker_type, config.broker_url)
+    world = build_world(config, db_path=args.db, broker=broker)
+
+    if args.demo:
+        from virtualcompany.demo import attach_demo_nodes
+        attach_demo_nodes(broker, config)
+        world.logs.add("master", "Demo-Knoten aktiv (regelbasierte Platzhalter)")
+
+    world.start_loop()
+    if args.autostart:
+        world.start()
+
+    app = create_app(world)
+    host = args.host or config.web_host
+    port = args.port or config.web_port
+    logging.getLogger(__name__).info("Dashboard: http://%s:%s/", host, port)
+    try:
+        try:
+            from waitress import serve
+        except ImportError:
+            app.run(host=host, port=port, threaded=True)
+        else:
+            serve(app, host=host, port=port, threads=16, ident="VirtualCompany")
+    finally:
+        world.stop_loop()
+        broker.close()
+        world.ledger.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

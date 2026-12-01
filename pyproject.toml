@@ -1,0 +1,15 @@
+[project]
+name = "virtualcompany"
+version = "0.1.0"
+description = "Virtuelle Welt mit KI-Firmen und regelbasierten Städten"
+requires-python = ">=3.11"
+dependencies = ["flask>=3.0", "waitress>=3.0", "redis>=5.0"]
+
+[tool.setuptools.packages.find]
+include = ["virtualcompany*"]
+
+[tool.setuptools.package-data]
+"virtualcompany.master" = ["templates/*.html", "static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

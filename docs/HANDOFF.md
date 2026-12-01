@@ -11,7 +11,7 @@ Das Projekt ist ein Staunen-und-Zuschauen-Projekt, kein Produktivsystem.
 ## 2. Hardware (Stand heute)
 
 - Netzwerk: Master-PC plus Client-PCs, Booten der Clients per PXE über Ethernet (diskless, LTSP-Ansatz).
-- Master-PC: Ubuntu Desktop 24.04 LTS geplant. Grafikkarte und RAM sind **noch nicht bekannt**. Die Karte wird als eher schwach beschrieben.
+- Master-PC: Ubuntu Desktop 26.04.1 LTS geplant (ursprünglich 24.04 LTS; umgestellt am 2026-12-01 wegen längerer Updates bis 2031 und neuerer Treiber, 24.04 bleibt Rückfallplan falls LTSP auf 26.04 Probleme macht). Clients booten per LTSP dasselbe System. Grafikkarte und RAM sind **noch nicht bekannt**. Die Karte wird als eher schwach beschrieben.
 - Client-PCs: Anzahl, RAM, CPU, GPU **noch nicht bekannt**. Sie werden später erfasst.
 - Anzahl Firmen: **offen**, wird nach Hardware-Erfassung festgelegt.
 - Mitarbeiter pro Firma: **abhängig von der Hardware**.

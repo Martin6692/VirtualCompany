@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="kiosk" data-kind="{{ kind }}" data-id="{{ entity_id }}">
+  <header class="kiosk-head">
+    <div>
+      <div class="kiosk-kind" id="kind-label">{{ 'Firma' if kind == 'firm' else 'Stadt' }}</div>
+      <h1 id="title">–</h1>
+    </div>
+    <div class="kiosk-clock">
+      <div id="simtime" class="simtime">–</div>
+      <div id="state" class="muted">–</div>
+    </div>
+  </header>
+
+  <main class="kiosk-grid">
+    <section class="card big-number">
+      <h2 id="money-label">Kontostand</h2>
+      <div id="balance" class="number">–</div>
+      <div id="balance-sub" class="muted"></div>
+    </section>
+
+    <section class="card">
+      <h2>Lager</h2>
+      <div id="holdings" class="bars"></div>
+    </section>
+
+    <section class="card">
+      <h2 id="people-label">Mitarbeiter</h2>
+      <ul id="people" class="list icons"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Aktuelle Aufgaben</h2>
+      <ul id="tasks" class="list"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Ereignisse</h2>
+      <ul id="events" class="list"></ul>
+    </section>
+
+    <section class="card wide">
+      <h2>Was passiert</h2>
+      <ol id="logs" class="logs"></ol>
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='common.js') }}"></script>
+  <script src="{{ url_for('static', filename='view.js') }}"></script>
+</body>
+</html>

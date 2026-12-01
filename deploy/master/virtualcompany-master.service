@@ -1,0 +1,30 @@
+# Wird von deploy/master/install.sh nach /etc/systemd/system/ kopiert.
+# @KV_SVC@ ersetzt das Skript durch redis-server oder valkey-server.
+[Unit]
+Description=VirtualCompany Master (Welt, Markt, Ledger, Dashboard)
+After=network-online.target @KV_SVC@.service
+Wants=network-online.target
+Requires=@KV_SVC@.service
+
+[Service]
+Type=simple
+User=virtualcompany
+Group=virtualcompany
+WorkingDirectory=/opt/virtualcompany
+EnvironmentFile=/etc/virtualcompany/env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/virtualcompany/.venv/bin/python -m virtualcompany.master \
+    --config /etc/virtualcompany/welt.toml \
+    --db /var/lib/virtualcompany/welt.sqlite
+Restart=on-failure
+RestartSec=3
+
+# Absicherung: der Dienst darf nur in sein Datenverzeichnis schreiben
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/virtualcompany
+
+[Install]
+WantedBy=multi-user.target

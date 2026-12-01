@@ -10,6 +10,13 @@ Eine lokale virtuelle Welt auf einem eigenen Rechnernetz: KI-Chef-Agenten leiten
 
 Details stehen in [docs/HANDOFF.md](docs/HANDOFF.md).
 
+## Dokumentation
+
+1. [Master-PC installieren](docs/01-master-installation.md) – gewählter Weg: [per VM am Windows-PC](docs/01a-installation-per-vm.md)
+2. [Master-Software](docs/02-master-software.md) – Aufbau, Nachrichten, lokal testen, Installation
+
 ## Stand
 
-Projektstart. Als Nächstes wird die Hardware aller Rechner erfasst, danach die Verteilung der Firmen festgelegt.
+- Master-Software (Ledger, Markt, Produktion, Ereignisse, Leitstelle) steht und ist getestet. Demo-Knoten lassen die Welt schon laufen.
+- Seit 2026-12-01 läuft der Master (Ubuntu 26.04.1) vorerst als Hyper-V-VM auf dem Windows-Laptop, direkt auf der späteren Master-SSD. Dienst `virtualcompany-master` und Redis laufen, Leitstelle auf Port 8080.
+- Als Nächstes: Hardware erfassen, Platte in den Master einbauen, dann Netzwerk-Boot und die echten Firmen- und Stadt-Knoten.

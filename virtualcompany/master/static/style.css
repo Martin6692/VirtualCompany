@@ -1,0 +1,129 @@
+/* VirtualCompany – Leitstelle und Kiosk-Ansichten.
+   Dunkles, ruhiges Farbschema für Dauerbetrieb auf Monitoren. */
+
+:root {
+  --bg: #12151a;
+  --panel: #1b2027;
+  --panel-2: #232a33;
+  --line: #2e3640;
+  --text: #e3e7ec;
+  --muted: #8a95a3;
+  --accent: #6cb4ee;
+  --good: #6fcf97;
+  --bad: #ef7d6b;
+  --warn: #f2c94c;
+  --radius: 10px;
+  font-family: system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif;
+  font-size: 15px;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.4; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h2 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+     margin: 0 0 0.75rem; display: flex; align-items: center; gap: 0.5rem; justify-content: space-between; }
+h3 { font-size: 0.8rem; color: var(--muted); margin: 1rem 0 0.4rem; font-weight: 600; }
+.muted { color: var(--muted); }
+.small { font-size: 0.82rem; }
+.good { color: var(--good); }
+.bad { color: var(--bad); }
+.up { color: var(--good); }
+.down { color: var(--bad); }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+button, select, input {
+  font: inherit; color: var(--text); background: var(--panel-2);
+  border: 1px solid var(--line); border-radius: 6px; padding: 0.3rem 0.7rem;
+}
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+.row { display: flex; gap: 0.5rem; }
+.row select { flex: 1; }
+
+/* --- Kopfzeile ----------------------------------------------------------- */
+.topbar {
+  display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap;
+  padding: 0.8rem 1.2rem; background: var(--panel); border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 2;
+}
+.brand { font-weight: 700; font-size: 1.15rem; }
+.brand .sub { font-weight: 400; color: var(--muted); margin-left: 0.3rem; }
+.clock { display: flex; gap: 0.8rem; align-items: baseline; }
+.simtime { font-variant-numeric: tabular-nums; font-size: 1.1rem; }
+.controls { display: flex; gap: 0.5rem; align-items: center; margin-left: auto; flex-wrap: wrap; }
+.speed { display: flex; align-items: center; gap: 0.4rem; color: var(--muted); }
+.speed input { padding: 0; width: 120px; }
+.badge { padding: 0.2rem 0.6rem; border-radius: 99px; font-size: 0.8rem; background: var(--panel-2); }
+.badge.running { background: rgba(111, 207, 151, 0.15); color: var(--good); }
+.badge.paused { background: rgba(242, 201, 76, 0.15); color: var(--warn); }
+body.offline .topbar, body.offline .kiosk-head { border-bottom-color: var(--bad); }
+body.offline .simtime::after { content: "  (keine Verbindung)"; color: var(--bad); font-size: 0.8rem; }
+
+/* --- Raster -------------------------------------------------------------- */
+.grid {
+  display: grid; gap: 1rem; padding: 1rem 1.2rem;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+}
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; min-width: 0; }
+.card.wide { grid-column: span 2; }
+.card.full { grid-column: 1 / -1; }
+@media (max-width: 760px) { .card.wide { grid-column: auto; } }
+
+/* --- Firmen/Städte ------------------------------------------------------- */
+.entities { display: grid; gap: 0.8rem; }
+.entity { background: var(--panel-2); border-radius: 8px; padding: 0.7rem 0.8rem; }
+.entity-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; font-weight: 600; }
+.entity-head .muted { margin-left: auto; font-weight: 400; }
+.kv { display: flex; justify-content: space-between; gap: 1rem; padding: 0.12rem 0; }
+.kv b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.chip { display: inline-block; background: var(--bg); border-radius: 99px; padding: 0.05rem 0.5rem; margin: 0.15rem 0.1rem 0 0; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--muted); flex: none; }
+.dot.on { background: var(--good); }
+.dot.off { background: var(--bad); }
+.dot.paused { background: var(--warn); }
+
+.bar { height: 6px; background: var(--bg); border-radius: 99px; overflow: hidden; margin: 0.3rem 0; }
+.bar > span { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width 0.4s; }
+
+/* --- Markt --------------------------------------------------------------- */
+table.market { width: 100%; border-collapse: collapse; }
+table.market th { text-align: left; font-weight: 500; color: var(--muted); font-size: 0.8rem; padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--line); }
+table.market th.num { text-align: right; }
+table.market td { padding: 0.35rem 0.4rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+canvas.spark { color: var(--accent); display: block; }
+
+/* --- Listen und Logs ----------------------------------------------------- */
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { padding: 0.35rem 0; border-bottom: 1px solid var(--line); }
+.list li:last-child { border-bottom: none; }
+.node { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.node-actions { margin-left: auto; display: flex; gap: 0.3rem; }
+.node-actions button { font-size: 0.78rem; padding: 0.15rem 0.5rem; }
+.node > div { flex-basis: 100%; }
+
+.logs { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto;
+        font-family: ui-monospace, "Cascadia Mono", "Ubuntu Mono", monospace; font-size: 0.82rem; }
+.logs li { display: grid; grid-template-columns: 4.5rem 11rem 1fr; gap: 0.6rem; padding: 0.15rem 0; border-bottom: 1px solid rgba(46, 54, 64, 0.5); }
+.logs .t { color: var(--muted); }
+.logs .who { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.logs .lvl-warning .txt { color: var(--warn); }
+.logs .lvl-error .txt { color: var(--bad); }
+
+/* --- Kiosk (Firma/Stadt im Vollbild) ------------------------------------- */
+body.kiosk { font-size: 18px; }
+.kiosk-head { display: flex; justify-content: space-between; align-items: flex-end;
+              padding: 1.2rem 1.6rem; background: var(--panel); border-bottom: 1px solid var(--line); }
+.kiosk-head h1 { margin: 0; font-size: 2.2rem; }
+.kiosk-kind { color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; font-size: 0.8rem; }
+.kiosk-clock { text-align: right; }
+.kiosk-clock .simtime { font-size: 1.6rem; }
+.kiosk-grid { display: grid; gap: 1.2rem; padding: 1.2rem 1.6rem;
+              grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
+.big-number .number { font-size: 2.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bar-row { display: grid; grid-template-columns: 7rem 1fr 7rem; gap: 0.7rem; align-items: center; margin: 0.4rem 0; }
+.bar-row .bar { height: 14px; margin: 0; }
+.bar-value { text-align: right; font-variant-numeric: tabular-nums; }
+.big { font-size: 2rem; font-weight: 700; margin-right: 0.3rem; }
+.kiosk .logs { max-height: 50vh; font-size: 0.85rem; }

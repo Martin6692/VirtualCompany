@@ -1,0 +1,339 @@
+"""Ledger: Konten (Geld) und Lager (Güter) aller Teilnehmer.
+
+Grundregeln:
+- Geld bewegt sich nur über Buchungen von Konto zu Konto. Es entsteht nirgends
+  aus dem Nichts. Einzige Geldquellen sind System-Konten, die ins Minus gehen
+  dürfen (Zentralbank, Staat). Daher gilt immer: Summe aller Salden = 0.
+- Güter entstehen nur über Produktion (Rezepte) und verschwinden nur über
+  Verbrauch. Jede Bewegung wird protokolliert.
+- Beträge sind ganze Zahlen in Cent, damit keine Rundungsfehler entstehen.
+
+Alles liegt in einer SQLite-Datei. Zusammengehörige Änderungen (z. B. Geld
+gegen Ware bei einem Handel) passieren in einer Transaktion: ganz oder gar nicht.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterator
+
+from virtualcompany.common.messages import now_iso
+
+SYSTEM_BANK = "system:zentralbank"
+SYSTEM_STATE = "system:staat"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS accounts (
+    id             TEXT PRIMARY KEY,
+    name           TEXT NOT NULL,
+    kind           TEXT NOT NULL,
+    allow_negative INTEGER NOT NULL DEFAULT 0,
+    balance        INTEGER NOT NULL DEFAULT 0,
+    created_tick   INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS transactions (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    tick   INTEGER NOT NULL,
+    src    TEXT NOT NULL REFERENCES accounts(id),
+    dst    TEXT NOT NULL REFERENCES accounts(id),
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    kind   TEXT NOT NULL,
+    memo   TEXT NOT NULL DEFAULT '',
+    ts     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tx_src ON transactions(src);
+CREATE INDEX IF NOT EXISTS idx_tx_dst ON transactions(dst);
+CREATE TABLE IF NOT EXISTS holdings (
+    account TEXT NOT NULL REFERENCES accounts(id),
+    good    TEXT NOT NULL,
+    qty     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account, good)
+);
+CREATE TABLE IF NOT EXISTS stock_moves (
+    id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    tick  INTEGER NOT NULL,
+    src   TEXT REFERENCES accounts(id),   -- NULL = produziert
+    dst   TEXT REFERENCES accounts(id),   -- NULL = verbraucht
+    good  TEXT NOT NULL,
+    qty   INTEGER NOT NULL CHECK (qty > 0),
+    kind  TEXT NOT NULL,
+    memo  TEXT NOT NULL DEFAULT '',
+    ts    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_moves_src ON stock_moves(src, good);
+CREATE INDEX IF NOT EXISTS idx_moves_dst ON stock_moves(dst, good);
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"""
+
+
+class LedgerError(Exception):
+    """Allgemeiner Fehler im Ledger."""
+
+
+class UnknownAccount(LedgerError):
+    def __init__(self, account: str):
+        super().__init__(f"unbekanntes Konto: {account}")
+        self.account = account
+
+
+class InsufficientFunds(LedgerError):
+    def __init__(self, account: str, needed: int, available: int):
+        super().__init__(f"Konto {account}: nicht genug Geld (braucht {needed}, hat {available})")
+        self.account, self.needed, self.available = account, needed, available
+
+
+class InsufficientGoods(LedgerError):
+    def __init__(self, account: str, good: str, needed: int, available: int):
+        super().__init__(f"Konto {account}: nicht genug {good} (braucht {needed}, hat {available})")
+        self.account, self.good, self.needed, self.available = account, good, needed, available
+
+
+def _positive_int(value: Any, what: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise LedgerError(f"{what} muss eine ganze Zahl > 0 sein, ist {value!r}")
+    return value
+
+
+class Ledger:
+    def __init__(self, path: str | Path = ":memory:"):
+        path = str(path)
+        if path != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        # isolation_level=None: Transaktionen steuern wir selbst (BEGIN/COMMIT)
+        self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA foreign_keys = ON")
+        if path != ":memory:":
+            self._conn.execute("PRAGMA journal_mode = WAL")
+            self._conn.execute("PRAGMA synchronous = NORMAL")
+        self._lock = threading.RLock()
+        self._depth = 0
+        self._conn.executescript(SCHEMA)
+
+    # --- Transaktionen ---------------------------------------------------------
+    @contextmanager
+    def _tx(self) -> Iterator[sqlite3.Connection]:
+        with self._lock:
+            if self._depth:
+                self._depth += 1
+                try:
+                    yield self._conn
+                finally:
+                    self._depth -= 1
+                return
+            self._conn.execute("BEGIN IMMEDIATE")
+            self._depth = 1
+            try:
+                yield self._conn
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+            else:
+                self._conn.execute("COMMIT")
+            finally:
+                self._depth = 0
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    # --- Meta (kleine Schlüssel/Wert-Ablage) -----------------------------------
+    def get_meta(self, key: str, default: str | None = None) -> str | None:
+        with self._lock:
+            row = self._conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else default
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self._tx() as c:
+            c.execute("INSERT INTO meta(key, value) VALUES(?, ?) "
+                      "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+
+    # --- Konten ----------------------------------------------------------------
+    def ensure_account(self, account: str, name: str, kind: str,
+                       allow_negative: bool = False, tick: int = 0) -> bool:
+        """Konto anlegen, falls es fehlt. Gibt True zurück, wenn es neu ist."""
+        with self._tx() as c:
+            cur = c.execute(
+                "INSERT OR IGNORE INTO accounts(id, name, kind, allow_negative, created_tick) "
+                "VALUES(?, ?, ?, ?, ?)", (account, name, kind, int(allow_negative), tick))
+            return cur.rowcount == 1
+
+    def _require(self, c: sqlite3.Connection, account: str) -> sqlite3.Row:
+        row = c.execute("SELECT * FROM accounts WHERE id = ?", (account,)).fetchone()
+        if row is None:
+            raise UnknownAccount(account)
+        return row
+
+    def account(self, account: str) -> dict[str, Any]:
+        with self._lock:
+            row = self._require(self._conn, account)
+        return dict(row)
+
+    def has_account(self, account: str) -> bool:
+        with self._lock:
+            return self._conn.execute("SELECT 1 FROM accounts WHERE id = ?", (account,)).fetchone() is not None
+
+    def accounts(self, kind: str | None = None) -> list[dict[str, Any]]:
+        with self._lock:
+            if kind:
+                rows = self._conn.execute("SELECT * FROM accounts WHERE kind = ? ORDER BY id", (kind,))
+            else:
+                rows = self._conn.execute("SELECT * FROM accounts ORDER BY id")
+            return [dict(r) for r in rows]
+
+    def balance(self, account: str) -> int:
+        return int(self.account(account)["balance"])
+
+    # --- Geld ------------------------------------------------------------------
+    def _move_money(self, c: sqlite3.Connection, src: str, dst: str, amount: int,
+                    kind: str, memo: str, tick: int) -> int:
+        if src == dst:
+            raise LedgerError("Überweisung an sich selbst ist nicht erlaubt")
+        s = self._require(c, src)
+        self._require(c, dst)
+        if not s["allow_negative"] and s["balance"] < amount:
+            raise InsufficientFunds(src, amount, s["balance"])
+        c.execute("UPDATE accounts SET balance = balance - ? WHERE id = ?", (amount, src))
+        c.execute("UPDATE accounts SET balance = balance + ? WHERE id = ?", (amount, dst))
+        cur = c.execute(
+            "INSERT INTO transactions(tick, src, dst, amount, kind, memo, ts) VALUES(?, ?, ?, ?, ?, ?, ?)",
+            (tick, src, dst, amount, kind, memo[:500], now_iso()))
+        return int(cur.lastrowid)
+
+    def transfer(self, src: str, dst: str, amount: int, kind: str = "transfer",
+                 memo: str = "", tick: int = 0) -> int:
+        amount = _positive_int(amount, "Betrag")
+        with self._tx() as c:
+            return self._move_money(c, src, dst, amount, kind, memo, tick)
+
+    # --- Güter -----------------------------------------------------------------
+    def _change_goods(self, c: sqlite3.Connection, account: str, good: str, delta: int) -> None:
+        self._require(c, account)
+        row = c.execute("SELECT qty FROM holdings WHERE account = ? AND good = ?", (account, good)).fetchone()
+        have = row["qty"] if row else 0
+        if have + delta < 0:
+            raise InsufficientGoods(account, good, -delta, have)
+        c.execute("INSERT INTO holdings(account, good, qty) VALUES(?, ?, ?) "
+                  "ON CONFLICT(account, good) DO UPDATE SET qty = qty + excluded.qty",
+                  (account, good, delta))
+
+    def _record_move(self, c: sqlite3.Connection, src: str | None, dst: str | None, good: str,
+                     qty: int, kind: str, memo: str, tick: int) -> None:
+        c.execute("INSERT INTO stock_moves(tick, src, dst, good, qty, kind, memo, ts) "
+                  "VALUES(?, ?, ?, ?, ?, ?, ?, ?)", (tick, src, dst, good, qty, kind, memo[:500], now_iso()))
+
+    def quantity(self, account: str, good: str) -> int:
+        with self._lock:
+            row = self._conn.execute("SELECT qty FROM holdings WHERE account = ? AND good = ?",
+                                     (account, good)).fetchone()
+        return int(row["qty"]) if row else 0
+
+    def holdings(self, account: str) -> dict[str, int]:
+        with self._lock:
+            rows = self._conn.execute("SELECT good, qty FROM holdings WHERE account = ? AND qty > 0 "
+                                      "ORDER BY good", (account,))
+            return {r["good"]: int(r["qty"]) for r in rows}
+
+    def move_goods(self, src: str, dst: str, good: str, qty: int, kind: str = "delivery",
+                   memo: str = "", tick: int = 0) -> None:
+        qty = _positive_int(qty, "Menge")
+        if src == dst:
+            raise LedgerError("Lieferung an sich selbst ist nicht erlaubt")
+        with self._tx() as c:
+            self._change_goods(c, src, good, -qty)
+            self._change_goods(c, dst, good, qty)
+            self._record_move(c, src, dst, good, qty, kind, memo, tick)
+
+    def produce(self, account: str, inputs: dict[str, int], outputs: dict[str, int],
+                memo: str = "", tick: int = 0) -> None:
+        """Zutaten verbrauchen und Produkte erzeugen – in einem Schritt."""
+        with self._tx() as c:
+            for good, qty in inputs.items():
+                qty = _positive_int(qty, f"Menge {good}")
+                self._change_goods(c, account, good, -qty)
+                self._record_move(c, account, None, good, qty, "production_input", memo, tick)
+            for good, qty in outputs.items():
+                qty = _positive_int(qty, f"Menge {good}")
+                self._change_goods(c, account, good, qty)
+                self._record_move(c, None, account, good, qty, "production_output", memo, tick)
+
+    def consume(self, account: str, good: str, qty: int, memo: str = "", tick: int = 0) -> None:
+        qty = _positive_int(qty, "Menge")
+        with self._tx() as c:
+            self._change_goods(c, account, good, -qty)
+            self._record_move(c, account, None, good, qty, "consumption", memo, tick)
+
+    def settle_trade(self, buyer: str, seller: str, good: str, qty: int, price: int,
+                     tick: int = 0, memo: str = "") -> None:
+        """Handel abwickeln: Geld vom Käufer zum Verkäufer, Ware umgekehrt.
+
+        Wirft InsufficientFunds (Käufer) oder InsufficientGoods (Verkäufer);
+        dann ist nichts verändert.
+        """
+        qty = _positive_int(qty, "Menge")
+        price = _positive_int(price, "Preis")
+        memo = memo or f"{qty} {good} zu {price}"
+        with self._tx() as c:
+            self._change_goods(c, seller, good, -qty)
+            self._change_goods(c, buyer, good, qty)
+            self._record_move(c, seller, buyer, good, qty, "trade", memo, tick)
+            self._move_money(c, buyer, seller, qty * price, "trade", memo, tick)
+
+    # --- Abfragen --------------------------------------------------------------
+    def transactions(self, limit: int = 50, account: str | None = None) -> list[dict[str, Any]]:
+        limit = max(1, min(int(limit), 1000))
+        with self._lock:
+            if account:
+                rows = self._conn.execute(
+                    "SELECT * FROM transactions WHERE src = ? OR dst = ? ORDER BY id DESC LIMIT ?",
+                    (account, account, limit))
+            else:
+                rows = self._conn.execute("SELECT * FROM transactions ORDER BY id DESC LIMIT ?", (limit,))
+            return [dict(r) for r in rows]
+
+    def stock_moves(self, limit: int = 50, account: str | None = None) -> list[dict[str, Any]]:
+        limit = max(1, min(int(limit), 1000))
+        with self._lock:
+            if account:
+                rows = self._conn.execute(
+                    "SELECT * FROM stock_moves WHERE src = ? OR dst = ? ORDER BY id DESC LIMIT ?",
+                    (account, account, limit))
+            else:
+                rows = self._conn.execute("SELECT * FROM stock_moves ORDER BY id DESC LIMIT ?", (limit,))
+            return [dict(r) for r in rows]
+
+    def total_money(self) -> int:
+        with self._lock:
+            return int(self._conn.execute("SELECT COALESCE(SUM(balance), 0) FROM accounts").fetchone()[0])
+
+    def check_invariants(self) -> list[str]:
+        """Prüft die Grundregeln. Leere Liste = alles in Ordnung."""
+        problems: list[str] = []
+        with self._lock:
+            c = self._conn
+            total = c.execute("SELECT COALESCE(SUM(balance), 0) FROM accounts").fetchone()[0]
+            if total != 0:
+                problems.append(f"Summe aller Salden ist {total}, nicht 0")
+            for r in c.execute("""
+                SELECT a.id, a.balance,
+                       COALESCE((SELECT SUM(amount) FROM transactions WHERE dst = a.id), 0)
+                     - COALESCE((SELECT SUM(amount) FROM transactions WHERE src = a.id), 0) AS calc
+                FROM accounts a"""):
+                if r["balance"] != r["calc"]:
+                    problems.append(f"Konto {r['id']}: Saldo {r['balance']} passt nicht zu Buchungen ({r['calc']})")
+            for r in c.execute("SELECT id, balance FROM accounts WHERE allow_negative = 0 AND balance < 0"):
+                problems.append(f"Konto {r['id']} ist im Minus ({r['balance']})")
+            for r in c.execute("""
+                SELECT h.account, h.good, h.qty,
+                       COALESCE((SELECT SUM(qty) FROM stock_moves WHERE dst = h.account AND good = h.good), 0)
+                     - COALESCE((SELECT SUM(qty) FROM stock_moves WHERE src = h.account AND good = h.good), 0) AS calc
+                FROM holdings h"""):
+                if r["qty"] != r["calc"] or r["qty"] < 0:
+                    problems.append(f"Lager {r['account']}/{r['good']}: {r['qty']} passt nicht zu Bewegungen ({r['calc']})")
+        return problems

@@ -1,0 +1,4 @@
+# Laufzeit (Master)
+flask>=3.0
+waitress>=3.0
+redis>=5.0

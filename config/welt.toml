@@ -1,0 +1,172 @@
+# VirtualCompany – Weltkonfiguration
+#
+# Beträge sind immer in Cent angegeben (100 = 1,00 €).
+# Viele Werte sind Platzhalter, bis die Hardware erfasst ist
+# (siehe docs/HANDOFF.md, Abschnitt 10: Anzahl Firmen, Städte, Mitarbeiter).
+
+[world]
+name = "VirtualCompany"
+currency = "€"
+start_time = "2027-01-01T06:00:00"   # simulierte Startzeit
+minutes_per_tick = 60                # 1 Tick = 1 simulierte Stunde
+ticks_per_second = 1.0               # Zeitraffer beim Start
+investment_cost_per_labor = 500000   # Preis für +1 Arbeitseinheit pro Tick (5.000 €)
+
+[broker]
+type = "redis"                       # "redis" oder "memory" (memory nur zum lokalen Testen)
+url = "redis://127.0.0.1:6379/0"     # Umgebungsvariable VC_REDIS_URL hat Vorrang
+
+[database]
+path = "data/runtime/welt.sqlite"    # --db bzw. VC_DB haben Vorrang
+
+[web]
+host = "0.0.0.0"
+port = 8080
+
+# --- Güter -------------------------------------------------------------------
+# need: welches Bürger-Bedürfnis das Gut stillt (hunger, energie, freizeit, kleidung)
+
+[[good]]
+id = "getreide"
+name = "Getreide"
+unit = "kg"
+base_price = 40
+
+[[good]]
+id = "mehl"
+name = "Mehl"
+unit = "kg"
+base_price = 90
+
+[[good]]
+id = "brot"
+name = "Brot"
+unit = "Stück"
+base_price = 250
+need = "hunger"
+
+[[good]]
+id = "strom"
+name = "Strom"
+unit = "kWh"
+base_price = 30
+need = "energie"
+
+[[good]]
+id = "kleidung"
+name = "Kleidung"
+unit = "Stück"
+base_price = 2500
+need = "kleidung"
+
+[[good]]
+id = "kinokarte"
+name = "Kinokarte"
+unit = "Stück"
+base_price = 900
+need = "freizeit"
+
+# --- Rezepte (Produktion) ----------------------------------------------------
+# Güter entstehen nur über Rezepte. labor = Arbeitseinheiten pro Durchlauf.
+# unlock_cost = Preis, um das Rezept per Idee "new_product" freizuschalten.
+
+[[recipe]]
+id = "getreide_anbau"
+name = "Getreide anbauen"
+product = "getreide"
+output = 20
+labor = 2
+inputs = {}
+
+[[recipe]]
+id = "mehl_mahlen"
+name = "Mehl mahlen"
+product = "mehl"
+output = 10
+labor = 1
+inputs = { getreide = 12 }
+
+[[recipe]]
+id = "brot_backen"
+name = "Brot backen"
+product = "brot"
+output = 20
+labor = 2
+inputs = { mehl = 8 }
+
+[[recipe]]
+id = "strom_erzeugen"
+name = "Strom erzeugen"
+product = "strom"
+output = 100
+labor = 2
+inputs = {}
+unlock_cost = 3000000
+
+[[recipe]]
+id = "kleidung_naehen"
+name = "Kleidung nähen"
+product = "kleidung"
+output = 2
+labor = 3
+inputs = { strom = 5 }
+unlock_cost = 2000000
+
+[[recipe]]
+id = "kino_betrieb"
+name = "Kino betreiben"
+product = "kinokarte"
+output = 40
+labor = 2
+inputs = { strom = 20 }
+unlock_cost = 2500000
+
+# --- Firmen ------------------------------------------------------------------
+# Eine Firma pro Client-PC. node = Name des Rechners/Knotens.
+# Weitere Firmen kommen nach der Hardware-Erfassung dazu.
+
+[[firm]]
+id = "firma-1"
+name = "Erste Bäckerei"
+node = "client-1"
+workers = 2              # Mitarbeiter-Agenten (abhängig von der Hardware)
+labor_per_tick = 6       # Arbeitseinheiten pro Tick
+start_capital = 2000000  # 20.000 €
+recipes = ["getreide_anbau", "mehl_mahlen", "brot_backen"]
+
+# --- Städte ------------------------------------------------------------------
+# Alle Städte laufen auf dem Stadt-PC. Jede Stadt hat eine Stadtkasse
+# (Konto = id) und ein Konto für alle Haushalte (Konto = id + ":haushalte").
+
+[[city]]
+id = "stadt-1"
+name = "Lindenfeld"
+node = "stadt-pc"
+citizens = 100
+treasury = 5000000            # Stadtkasse: 50.000 €
+households_capital = 3000000  # Ersparnisse aller Haushalte: 30.000 €
+
+# --- Ereignisse --------------------------------------------------------------
+# effect = "demand": Nachfrage-Faktor für ein Gut (oder alle, wenn good fehlt)
+# effect = "state_order": der Staat kauft eine Menge eines Guts
+
+[[event_type]]
+id = "krise"
+title = "Wirtschaftskrise"
+description = "Die Bürger halten ihr Geld zusammen, die Nachfrage sinkt."
+duration = 72
+params = { effect = "demand", factor = 0.6 }
+
+[[event_type]]
+id = "boom"
+title = "Aufschwung"
+description = "Gute Stimmung, die Bürger kaufen mehr."
+duration = 72
+params = { effect = "demand", factor = 1.4 }
+
+[[event_type]]
+id = "staatsauftrag"
+title = "Staatsauftrag"
+description = "Der Staat kauft eine große Menge Brot."
+duration = 24
+params = { effect = "state_order", good = "brot", qty = 200, limit = 300 }

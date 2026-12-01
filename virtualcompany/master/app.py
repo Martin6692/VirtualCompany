@@ -1,0 +1,136 @@
+"""Web-Oberfläche und API des Masters.
+
+Seiten:
+    /               Leitstelle (alles sehen, alles steuern)
+    /firma/<n>      vereinfachte Ansicht einer Firma (Kiosk auf dem Client)
+    /stadt/<n>      vereinfachte Ansicht einer Stadt (Kiosk auf dem Stadt-PC)
+
+API (JSON):
+    GET  /api/state                     Gesamtzustand
+    GET  /api/view/<firm|city>/<id>     Zustand einer Firma/Stadt
+    GET  /api/logs?since=<id>&node=<n>  neue Log-Einträge
+    GET  /api/transactions?limit=&account=
+    POST /api/world/start | pause | step
+    POST /api/world/speed               {"ticks_per_second": 2}
+    POST /api/events                    {"kind": "krise", "params": {...}, "duration": 24}
+    POST /api/nodes/<node>/<pause|resume|reset>   {"agent": "..."} optional
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from flask import Flask, abort, jsonify, render_template, request
+
+from virtualcompany.master.world import World
+
+
+def _entity_id(prefix: str, value: str) -> str:
+    """/firma/1 -> firma-1, /firma/firma-1 -> firma-1"""
+    return f"{prefix}-{value}" if value.isdigit() else value
+
+
+def create_app(world: World) -> Flask:
+    app = Flask(__name__)
+    app.json.ensure_ascii = False  # Umlaute lesbar im JSON
+    app.config["WORLD"] = world
+
+    def ok(**data: Any):
+        return jsonify({"ok": True, **data})
+
+    def fail(message: str, status: int = 400):
+        return jsonify({"ok": False, "error": message}), status
+
+    # --- Seiten ----------------------------------------------------------------
+    @app.get("/")
+    def dashboard():
+        return render_template("dashboard.html", name=world.config.name)
+
+    @app.get("/firma/<value>")
+    def firm_page(value: str):
+        fid = _entity_id("firma", value)
+        if not any(f.id == fid for f in world.config.firms):
+            abort(404)
+        return render_template("view.html", name=world.config.name, kind="firm", entity_id=fid)
+
+    @app.get("/stadt/<value>")
+    def city_page(value: str):
+        cid = _entity_id("stadt", value)
+        if not any(c.id == cid for c in world.config.cities):
+            abort(404)
+        return render_template("view.html", name=world.config.name, kind="city", entity_id=cid)
+
+    # --- Lesen -----------------------------------------------------------------
+    @app.get("/api/state")
+    def state():
+        return jsonify(world.snapshot())
+
+    @app.get("/api/view/<kind>/<entity_id>")
+    def view(kind: str, entity_id: str):
+        try:
+            return jsonify(world.view(kind, entity_id))
+        except KeyError:
+            return fail("unbekannt", 404)
+
+    @app.get("/api/logs")
+    def logs():
+        since = request.args.get("since", default=0, type=int)
+        node = request.args.get("node") or None
+        return jsonify(world.logs.since(since, node=node))
+
+    @app.get("/api/transactions")
+    def transactions():
+        limit = request.args.get("limit", default=50, type=int)
+        account = request.args.get("account") or None
+        return jsonify(world.ledger.transactions(limit, account))
+
+    # --- Steuerung -------------------------------------------------------------
+    @app.post("/api/world/<action>")
+    def world_action(action: str):
+        if action == "start":
+            world.start()
+        elif action == "pause":
+            world.pause()
+        elif action == "step":
+            if world.running:
+                return fail("Einzelschritt nur bei pausierter Welt")
+            world.step()
+        elif action == "speed":
+            body = request.get_json(silent=True) or {}
+            try:
+                tps = world.set_speed(float(body.get("ticks_per_second", 1)))
+            except (TypeError, ValueError):
+                return fail("ticks_per_second muss eine Zahl sein")
+            return ok(ticks_per_second=tps)
+        else:
+            return fail(f"unbekannte Aktion: {action}", 404)
+        return ok(tick=world.tick, running=world.running)
+
+    @app.post("/api/events")
+    def trigger_event():
+        body = request.get_json(silent=True) or {}
+        try:
+            ev = world.trigger_event(str(body.get("kind", "")), body.get("params") or None,
+                                     body.get("duration"))
+        except Exception as e:  # Ereignis-/Order-Prüfung liefert lesbare Gründe
+            return fail(str(e))
+        return ok(event=ev)
+
+    @app.post("/api/nodes/<node_id>/<command>")
+    def node_command(node_id: str, command: str):
+        body = request.get_json(silent=True) or {}
+        try:
+            world.control_node(node_id, command, body.get("agent") or None)
+        except KeyError as e:
+            return fail(str(e), 404)
+        except ValueError as e:
+            return fail(str(e))
+        return ok()
+
+    @app.errorhandler(404)
+    def not_found(_e):
+        if request.path.startswith("/api/"):
+            return fail("nicht gefunden", 404)
+        return "Seite nicht gefunden", 404
+
+    return app

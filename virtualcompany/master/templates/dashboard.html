@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ name }} – Leitstelle</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="dashboard">
+  <header class="topbar">
+    <div class="brand">{{ name }} <span class="sub">Leitstelle</span></div>
+    <div class="clock">
+      <span id="simtime" class="simtime">–</span>
+      <span id="tick" class="muted">Tick –</span>
+    </div>
+    <div class="controls">
+      <span id="status" class="badge">–</span>
+      <button data-action="start" title="Welt starten">▶ Start</button>
+      <button data-action="pause" title="Welt anhalten">⏸ Pause</button>
+      <button data-action="step" title="Einen Tick weiter (nur pausiert)">⏭ 1 Tick</button>
+      <label class="speed">Tempo
+        <input id="speed" type="range" min="0.25" max="20" step="0.25" value="1">
+        <span id="speed-label">1</span>&nbsp;Ticks/s
+      </label>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="card">
+      <h2>Firmen</h2>
+      <div id="firms" class="entities"></div>
+    </section>
+
+    <section class="card">
+      <h2>Städte</h2>
+      <div id="cities" class="entities"></div>
+    </section>
+
+    <section class="card">
+      <h2>Geld</h2>
+      <div id="money"></div>
+    </section>
+
+    <section class="card wide">
+      <h2>Markt</h2>
+      <table class="market">
+        <thead>
+          <tr><th>Gut</th><th class="num">Preis</th><th class="num">Gebot</th><th class="num">Angebot</th>
+              <th class="num">Umsatz</th><th class="num">Nachfrage</th><th>Verlauf</th></tr>
+        </thead>
+        <tbody id="market"></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Ereignisse</h2>
+      <form id="event-form" class="row">
+        <select id="event-kind" aria-label="Ereignistyp"></select>
+        <button type="submit">Auslösen</button>
+      </form>
+      <p id="event-desc" class="muted small"></p>
+      <h3>Aktiv</h3>
+      <ul id="events-active" class="list"></ul>
+      <h3>Zuletzt</h3>
+      <ul id="events-recent" class="list muted"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Knoten</h2>
+      <ul id="nodes" class="list"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Ideen der Chefs</h2>
+      <ul id="ideas" class="list"></ul>
+    </section>
+
+    <section class="card full">
+      <h2>Logs
+        <select id="log-filter" aria-label="Logs filtern"><option value="">alle Knoten</option></select>
+      </h2>
+      <ol id="logs" class="logs"></ol>
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='common.js') }}"></script>
+  <script src="{{ url_for('static', filename='dashboard.js') }}"></script>
+</body>
+</html>
