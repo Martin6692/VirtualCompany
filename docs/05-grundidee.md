@@ -41,7 +41,9 @@ Keine Wasser-/Müllversorgung, dafür **Ereignisse**: etwa **alle 40 Minuten** p
 
 ### Wirtschaft
 - **Mehrere Firmen dürfen dasselbe Produkt herstellen** (echter Wettbewerb).
-- Die **KI-Chefs denken sich selbst aus**, was sie herstellen, und ob sie dafür Waren anderer Firmen brauchen. Der feste Rezeptkatalog wird zu einem **Erfindungssystem**, das der Master auf Plausibilität prüft (Zutaten, Arbeit, Kosten).
+- Die **KI-Chefs denken sich selbst aus**, was sie herstellen, und ob sie dafür Waren anderer Firmen brauchen.
+- **Materialliste (Katalog) des Masters:** Eine große Liste aller Materialien und Waren, die Firmen verwenden können. Jeder Eintrag hat einen **vom Master festgelegten Preis**. Braucht ein Chef für sein Produkt ein Material, das noch nicht in der Liste steht, **fragt er beim Master an**; der Master nimmt es auf und **legt den Preis fest**.
+- **Patente:** Meldet ein Chef ein Produkt als **Patent** an, darf **nur seine Firma** es herstellen (das Produkt ist für andere gesperrt). Ohne Patent darf **jede Firma** das Produkt herstellen. Existiert ein Produkt schon in der Liste, kann der Chef es nur dann für sich sperren, wenn er das Patent anmeldet.
 - **Insolvenz:** Das Gericht wickelt ab, die Mitarbeiter werden arbeitslos, der **PC-Platz wird frei**, und ein **Bürger mit Idee und Kredit gründet dort neu** (neuer KI-Chef).
 
 ## Daraus folgt (Architektur)
@@ -55,7 +57,7 @@ Keine Wasser-/Müllversorgung, dafür **Ereignisse**: etwa **alle 40 Minuten** p
 | Zentralbank | KI-Chef plus Regelwerk, Leitzins, Kredite, Sparkonten, Vermögensübersicht, Bonitätsprüfung |
 | Zentralfirmen | Je eine Master-Figur mit eigener Rolle, die Dienste anbietet (Post, Medien, Steuern, Gericht, Bahn, Großmarkt, Versicherung) |
 | Ereignis-Motor | Alle ~40 Minuten ein Ereignis, vom Master ausgewürfelt oder von einer Medien-/Staatsfigur ausgelöst |
-| Erfindungssystem | Chefs schlagen Produkte und Rezepte vor, der Master prüft und gibt sie frei |
+| Materialliste und Patente | Master-Katalog mit festen Preisen, Anfrage neuer Materialien beim Master, Patentregister (nur der Inhaber darf produzieren) |
 | Insolvenz und Neugründung | Gericht, Gläubiger, frei werdende Plätze, Gründung durch Bürger |
 
 ## Vorgehen: pro große Aufgabe ein eigener Agent
@@ -68,7 +70,7 @@ Damit nichts im Gesamtkontext ertrinkt, bekommt **jede große Aufgabe einen eige
 4. **Zentralbank mit KI-Chef, Kredite, Sparkonten**
 5. **Gespräche untereinander** (Gerüchte, Jobtipps, Beziehungen, zwischen Städten)
 6. **Zentralfirmen und Ereignis-Motor**
-7. **Erfindungssystem und Wettbewerb, Insolvenz und Neugründung**
+7. **Materialliste, Patente, Wettbewerb, Insolvenz und Neugründung**
 
 ## Offene Punkte
 Siehe die letzte Fragerunde (unten ergänzt, sobald beantwortet).
