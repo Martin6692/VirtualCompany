@@ -12,14 +12,17 @@ und Stimmung (`mood`, Summe der aktiven Ereignisse, wird in der Tick-Nachricht m
 
 from __future__ import annotations
 
+import inspect
 import logging
 import random
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Callable
 
 from virtualcompany.common.config import EventType
+from virtualcompany.master.central_events import legacy_table, pick_event
 from virtualcompany.master.ledger import SYSTEM_BANK, SYSTEM_STATE, Ledger, LedgerError
 
 log = logging.getLogger(__name__)
@@ -55,37 +58,10 @@ def account_id(firm_id: str) -> str:
     return f"central:{firm_id}"
 
 
-# Ereignisse: kind -> (Firma, Titel, Beschreibung, Dauer in Ticks, Gewicht, Parameter)
-# params: factor = Nachfrage-Faktor, mood = Stimmung (+/-), payout = Zahlung der Firma an Haushalte
-_EV: dict[str, tuple[str, str, str, int, int, dict[str, Any]]] = {
-    "eilmeldung_gut": ("tageshau", "Eilmeldung: Gute Nachricht",
-                       "Die Tageshau meldet Erfreuliches, die Stimmung steigt.", 12, 3,
-                       {"factor": 1.05, "mood": 8}),
-    "eilmeldung_schlecht": ("tageshau", "Eilmeldung: Schlechte Nachricht",
-                            "Die Tageshau meldet Beunruhigendes.", 12, 3, {"factor": 0.92, "mood": -10}),
-    "stromausfall": ("tageshau", "Stromausfall", "Großflächiger Stromausfall, viele Läden bleiben zu.",
-                     6, 2, {"factor": 0.6, "mood": -12}),
-    "internet_down": ("o3", "Internet down bei O³",
-                      "Das Netz von O³ ist gestört, Kunden bekommen eine Gutschrift.", 8, 3,
-                      {"factor": 0.85, "mood": -6, "payout": 10_000}),
-    "streik": ("tageshau", "Streik", "Streik legt Betriebe lahm, die Kauflaune sinkt.",
-               24, 2, {"factor": 0.8, "mood": -8}),
-    "bahnausfall": ("bahn", "Bahnausfall", "Die Bummelbahn fährt heute nicht (oder sehr langsam).",
-                    10, 3, {"factor": 0.9, "mood": -5}),
-    "versicherungsfall": ("sicher", "Versicherungsfall", "Ein Schaden wird von Sicher-ist-Sicher reguliert.",
-                          6, 3, {"factor": 1.0, "mood": 2, "payout": 50_000}),
-    "postverzug": ("rost", "Paketstau bei der Deutschen Rost", "Pakete kommen verspätet an.",
-                   12, 2, {"factor": 0.95, "mood": -3}),
-    "radio_hit": ("antenne", "Antenne Lindenfeld: Hit des Jahres", "Ganz Lindenfeld singt mit, gute Laune.",
-                  12, 2, {"factor": 1.1, "mood": 6}),
-    "grossmarkt_aktion": ("grossmarkt", "Alles-Muss-Raus-Aktion",
-                          "Der Großmarkt räumt das Lager, die Leute kaufen.", 12, 2,
-                          {"factor": 1.25, "mood": 4}),
-    "steuerpruefung": ("finanzamt", "Steuer-Schlau prüft", "Betriebsprüfung, die Firmen halten Geld zurück.",
-                       24, 1, {"factor": 0.95, "mood": -3}),
-    "grossprozess": ("gericht", "Großprozess", "Recht & Ordnung verhandelt einen Streit, die Stadt redet darüber.",
-                     12, 1, {"factor": 1.0, "mood": -2}),
-}
+# Ereignisse: kind -> (Firma, Titel, Beschreibung, Dauer in Ticks, Gewicht, Parameter). Die Inhalte (über 50 Ereignisse,
+# regional und global, saisonal gewichtet) stehen in central_events.py.
+# params: factor = Nachfrage-Faktor, factors/needs = je Gut/Branche, mood = Stimmung (+/-), payout = Zahlung der Firma an Haushalte
+_EV: dict[str, tuple[str, str, str, int, int, dict[str, Any]]] = legacy_table({s.id: s.name for s in CENTRAL_SPECS})
 
 
 def event_types() -> dict[str, EventType]:
@@ -164,6 +140,9 @@ class Central:
         self.event_minutes = max(0.0, float(event_minutes))
         self.clock = clock
         self.trigger = trigger
+        self.city_names: dict[str, str] = {}              # Stadt-ID -> Name (Text der regionalen Ereignisse), setzt bootstrap
+        self.city_tags: dict[str, tuple[str, ...]] = {}   # Stadt-ID -> Charakter (hafen, berg, land, hauptstadt ...)
+        self.sim_time: Callable[[int], datetime] | None = None   # Tick -> Weltzeit (Jahreszeit), setzt bootstrap
         self.rng = random.Random(seed)
         self.firms: dict[str, CentralFirm] = {s.id: CentralFirm(s, RuleChef(s, llm), s.fee) for s in CENTRAL_SPECS}
         self.log: list[dict[str, Any]] = []
@@ -201,32 +180,48 @@ class Central:
         return self.fire(tick)
 
     def fire(self, tick: int, kind: str | None = None) -> dict[str, Any]:
-        """Ein Ereignis auslösen (zufällig gewichtet oder die gewünschte Art)."""
+        """Ein Ereignis auslösen (gewichtet nach Jahreszeit, global oder regional, oder die gewünschte Art)."""
         with self._lock:
-            kind = kind or self.rng.choices(list(_EV), weights=[v[4] for v in _EV.values()])[0]
+            when = self.sim_time(tick) if self.sim_time else None
+            pick = pick_event(self.rng, when, list(self.cities), {f.spec.id: f.spec.name for f in self.firms.values()},
+                              self.city_names, self.city_tags, kind=kind, only_known=set(self.events.types))
+            kind = pick.kind
             owner = self.firms[_EV[kind][0]]
             et = self.events.types[kind]
-            news = owner.chef.announce(et.title, et.description)
+            news = owner.chef.announce(pick.title or et.title, pick.text or et.description)
             owner.events += 1
             owner.last_news = news
-        ev = self.trigger(kind) if self.trigger else self.events.trigger(kind, tick).to_dict()
+        ev = self._trigger(kind, pick.params())
         with self._lock:
-            note = self._payout(owner, kind, tick)
-            self._annotate(ev, kind, [n for n in (note, f"{owner.spec.name}: {news}") if n])
-            self.log.append({"tick": tick, "kind": kind, "title": et.title, "firm": owner.spec.id, "news": news})
+            note = self._payout(owner, kind, tick, pick.city)
+            where = f" ({self.city_names.get(pick.city, pick.city)})" if pick.city else ""
+            self._annotate(ev, kind, [n for n in (note, f"{owner.spec.name}{where}: {news}") if n])
+            self.log.append({"tick": tick, "kind": kind, "title": pick.title or et.title, "firm": owner.spec.id,
+                             "news": news, "city": pick.city})
             del self.log[:-50]
         return ev
+
+    def _trigger(self, kind: str, params: dict[str, Any]) -> dict[str, Any]:
+        """Ereignis über die Welt auslösen; ältere Auslöser ohne Parameter bleiben möglich."""
+        if self.trigger is None:
+            return self.events.trigger(kind, 0, params).to_dict()
+        try:
+            takes_params = len(inspect.signature(self.trigger).parameters) >= 2
+        except (TypeError, ValueError):
+            takes_params = False
+        return self.trigger(kind, params) if takes_params else self.trigger(kind)
 
     def _annotate(self, ev: dict[str, Any], kind: str, notes: list[str]) -> None:
         for e in self.events.history:               # Notizen am echten Ereignis ergänzen
             if e.id == ev.get("id"):
                 e.notes.extend(notes)
 
-    def _payout(self, owner: CentralFirm, kind: str, tick: int) -> str:
+    def _payout(self, owner: CentralFirm, kind: str, tick: int, city: str | None = None) -> str:
         amount = int(_EV[kind][5].get("payout", 0))
         if amount <= 0 or not self.households:
             return ""
-        city = self.rng.choice(sorted(self.households))
+        if city not in self.households:
+            city = self.rng.choice(sorted(self.households))
         amount = min(amount, max(0, self.ledger.balance(owner.account)))
         if amount <= 0:
             return ""
