@@ -116,6 +116,7 @@ class LifeConfig:
     pocket_reserve: int = 10000        # Cent, die Erwachsene für sich behalten
     topup_floor: int = 3000            # Cent: darunter füllt das Haushaltskonto das Taschengeld auf
     leave_home_gift: float = 0.1       # Anteil des Haushaltskontos als Starthilfe beim Auszug
+    child_benefit: float = 0.5         # Kindergeld aus der Stadtkasse: Anteil des Arbeitslosengelds je Kind/Schüler und Tick
 
 
 def _parse_life(raw: dict) -> LifeConfig:
@@ -135,7 +136,7 @@ def _parse_life(raw: dict) -> LifeConfig:
     for k in ("start_couple_share", "birth_chance_per_year", "partner_chance_per_year",
               "separation_chance_per_year", "infant_mortality", "illness_per_year",
               "illness_death_chance", "inheritance_tax", "move_chance_per_year", "pool_share",
-              "leave_home_gift"):
+              "leave_home_gift", "child_benefit"):
         if not 0 <= getattr(lc, k) <= 1:
             raise ConfigError(f"life: {k} muss zwischen 0 und 1 liegen")
     return lc

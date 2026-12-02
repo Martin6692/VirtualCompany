@@ -488,15 +488,20 @@ class CityEngine:
         people[0].income += amount - given
 
     def pay_benefits(self, treasury: int) -> int:
-        """Arbeitslosengeld aus der Stadtkasse. Gibt die ausgezahlte Summe zurück."""
+        """Arbeitslosengeld und Rente (und Kindergeld, `[life] child_benefit`) aus der Stadtkasse. Gibt die
+        ausgezahlte Summe zurück."""
         idle = self.unemployed() + self.life.retirees()           # Rente wie Arbeitslosengeld
-        if not idle:
-            return 0
+        share = self.life.cfg.child_benefit if self.life.enabled else 0.0
+        kids = [c for c in self.citizens if self.life.stage(c.id) in ("kind", "schule")] if share > 0 else []
         each = int(self.config.reference_wage * self.config.unemployment_benefit / SHIFT_FACTOR)
-        total = min(each * len(idle), max(0, treasury))
+        kid_each = int(each * share)
+        want = each * len(idle) + kid_each * len(kids)
+        total = min(want, max(0, treasury))
         if total <= 0:
             return 0
-        self._credit(idle, total, weighted=False)
+        kid_total = total * kid_each * len(kids) // want
+        self._credit(idle, total - kid_total, weighted=False)
+        self._credit(kids, kid_total, weighted=False)
         return total
 
     def surplus_payout(self, treasury: int, reserve: int) -> int:

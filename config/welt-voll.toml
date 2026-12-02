@@ -55,7 +55,7 @@ need = "hunger"
 id = "strom"
 name = "Strom"
 unit = "kWh"
-base_price = 25
+base_price = 16                     # Richtwert nahe am Gleichgewicht der Beispielwelt (siehe docs/14-balance.md)
 need = "energie"
 
 [[good]]

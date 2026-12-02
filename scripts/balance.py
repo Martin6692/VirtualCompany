@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import statistics
 import sys
+from dataclasses import replace
 from typing import Any
 
 from virtualcompany.common.config import load_config
@@ -66,8 +67,21 @@ def collect(world, nodes, config) -> dict[str, Any]:
     }
 
 
-def run(config_path: str, days: int, every: int, seed: int) -> tuple[list[dict[str, Any]], list[str], Any]:
+def stress_config(config):
+    """Dünnes Startkapital bei zwei Firmen: sie sollen unter Druck geraten (Insolvenz und Neugründung testen)."""
+    firms = tuple(replace(f, start_capital=min(f.start_capital, 150_000)) if i >= len(config.firms) - 2 else f
+                  for i, f in enumerate(config.firms))
+    return replace(config, firms=firms)
+
+
+STRESS_EVENTS = {5: "krise", 30: "krise", 31: "krise", 60: "krise"}      # Tag -> Ereignis
+
+
+def run(config_path: str, days: int, every: int, seed: int, stress: bool = False
+        ) -> tuple[list[dict[str, Any]], list[str], Any]:
     config = load_config(config_path)
+    if stress:
+        config = stress_config(config)
     broker = MemoryBroker()
     world = build_world(config, db_path=":memory:", broker=broker)
     nodes = attach_engine_nodes(broker, config, seed=seed)
@@ -75,7 +89,10 @@ def run(config_path: str, days: int, every: int, seed: int) -> tuple[list[dict[s
     rows: list[dict[str, Any]] = []
     problems: list[str] = []
     rows.append(collect(world, nodes, config))
+    events = {d * 24: k for d, k in STRESS_EVENTS.items()} if stress else {}
     for t in range(1, days * 24 + 1):
+        if t in events and events[t] in config.event_types:
+            world.trigger_event(events[t])
         world.step()
         if t % (every * 24) == 0 or t == days * 24:
             rows.append(collect(world, nodes, config))
@@ -110,12 +127,12 @@ def verdicts(rows: list[dict[str, Any]], problems: list[str]) -> list[str]:
 
 def table(rows: list[dict[str, Any]], goods: list[str], markdown: bool) -> str:
     head = ["Tag", "Einw.", "Stimmung", "Arbeitsl.", "Firmen € Summe", "Firmen € min", "Zins", "Kredite €",
-            "Ausf.", "Insolv.", "frei", "Umlauf €", "Ledger"] + [f"{g[:7]} x" for g in goods]
+            "Ausf.", "Insolv.", "Neugr.", "frei", "Umlauf €", "Ledger"] + [f"{g[:7]} x" for g in goods]
     lines = []
     for r in rows:
         lines.append([str(r["tag"]), str(r["bevoelkerung"]), f"{r['stimmung']:.1f}", f"{r['arbeitslos']:.0%}",
                       f"{r['firmen_summe'] / 100:,.0f}", f"{r['firmen_min'] / 100:,.0f}", f"{r['zins']:.1%}",
-                      f"{r['kredite'] / 100:,.0f}", str(r["ausfaelle"]), str(r["insolvenzen"]),
+                      f"{r['kredite'] / 100:,.0f}", str(r["ausfaelle"]), str(r["insolvenzen"]), str(r["gruendungen"]),
                       str(r["freie_plaetze"]), f"{r['umlauf'] / 100:,.0f}", str(r["ledger"])] +
                      [f"{r['preis_rel'].get(g, 0):.2f}" for g in goods])
     if markdown:
@@ -134,8 +151,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--every", type=int, default=10)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--markdown", action="store_true")
+    ap.add_argument("--stress", action="store_true",
+                    help="Stresslauf: zwei Firmen mit dünnem Startkapital und Wirtschaftskrisen (Insolvenz/Neugründung)")
     args = ap.parse_args(argv)
-    rows, problems, (world, _nodes, config) = run(args.config, args.days, args.every, args.seed)
+    rows, problems, (world, _nodes, config) = run(args.config, args.days, args.every, args.seed, args.stress)
     print(table(rows, list(config.goods), args.markdown))
     print()
     snap = world.snapshot()
