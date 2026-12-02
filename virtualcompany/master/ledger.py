@@ -298,6 +298,16 @@ class Ledger:
         with self._tx() as c:
             return self._move_money(c, src, dst, amount, kind, memo, tick)
 
+    def transfer_via(self, src: str, via: str, dst: str, amount: int, kind_in: str = "transfer",
+                     kind_out: str = "transfer", memo: str = "", tick: int = 0) -> int:
+        """Geld über eine Zwischenstelle leiten (src -> via -> dst) in EINER Transaktion: entweder beide Buchungen
+        oder keine. Der Saldo der Zwischenstelle bleibt unverändert, für src und dst ändert sich nichts gegenüber
+        einer direkten Überweisung. Gibt die Nummer der zweiten Buchung zurück."""
+        amount = _positive_int(amount, "Betrag")
+        with self._tx() as c:
+            self._move_money(c, src, via, amount, kind_in, memo, tick)
+            return self._move_money(c, via, dst, amount, kind_out, memo, tick)
+
     # --- Güter -----------------------------------------------------------------
     def _change_goods(self, c: sqlite3.Connection, account: str, good: str, delta: int) -> None:
         self._require(c, account)

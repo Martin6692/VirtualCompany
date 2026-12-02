@@ -28,6 +28,7 @@ from typing import Any
 
 from virtualcompany.common import messages as m
 from virtualcompany.common.config import Config
+from virtualcompany.common.thinkbudget import recommend_max_citizens
 from virtualcompany.master.bank import Bank
 from virtualcompany.common.modelstore import ModelCatalog
 from virtualcompany.master.backup import BackupService
@@ -51,7 +52,7 @@ log = logging.getLogger(__name__)
 
 NODE_TIMEOUT = 30.0          # Sekunden ohne Nachricht -> offline
 INVARIANT_EVERY = 24         # Ticks zwischen zwei Ledger-Prüfungen
-MIN_TPS, MAX_TPS = 0.05, 50.0
+MIN_TPS, MAX_TPS = 0.001, 50.0       # 0,001 Ticks/s = 1000 s je Tick (16 Echtminuten je Weltstunde bei 60-Minuten-Ticks)
 
 EXPECTED_ERRORS = (LedgerError, OrderRejected, ProductionError, PermissionError,
                    ValueError, KeyError, TypeError)
@@ -122,6 +123,7 @@ class World(LifecycleMixin):
         self._next_checkpoint: float | None = None
         self.last_checkpoint: dict[str, Any] = {"tick": None, "time": None, "ts": None}
         self.ticks_per_second = config.ticks_per_second
+        self._sync_world_hour()
         self.invariant_problems: list[str] = []
         self.central = None                    # Zentralfirmen (bootstrap hängt sie ein)
         self.history = History()               # Verlauf für die Diagramme der Kiosk-Ansichten
@@ -198,7 +200,34 @@ class World(LifecycleMixin):
     def set_speed(self, ticks_per_second: float) -> float:
         tps = max(MIN_TPS, min(MAX_TPS, float(ticks_per_second)))
         self.ticks_per_second = tps
+        self._sync_world_hour()
         return tps
+
+    @property
+    def minutes_per_world_hour(self) -> float:
+        """Echtminuten je Weltstunde (der Regler der Leitstelle; Grundlage des Denkbudgets der Knoten)."""
+        return self.config.minutes_per_world_hour
+
+    def _sync_world_hour(self) -> None:
+        """Config.minutes_per_world_hour folgt dem Tick-Takt: 1 Tick = minutes_per_tick Weltminuten."""
+        mpwh = round(1.0 / (max(1, self.config.minutes_per_tick) * self.ticks_per_second), 6)
+        object.__setattr__(self.config, "minutes_per_world_hour", mpwh)   # Config ist eingefroren, der Regler nicht
+
+    def set_minutes_per_world_hour(self, minutes: float) -> float:
+        """Echtminuten je Weltstunde einstellen (wirkt im nächsten Tick-Takt und in der Tick-Nachricht an die
+        Knoten). Gibt den tatsächlich gesetzten Wert zurück (Tempo-Grenzen MIN_TPS..MAX_TPS)."""
+        minutes = float(minutes)
+        if not minutes > 0:
+            raise ValueError("minutes_per_world_hour muss größer als 0 sein")
+        self.set_speed(1.0 / (max(1, self.config.minutes_per_tick) * minutes))
+        return self.minutes_per_world_hour
+
+    def recommended_max_citizens(self, hardware: dict[str, Any] | None) -> int | None:
+        """Bürger je Stadt-PC aus den gemeldeten Messwerten (tokens_per_s, ram_free_gb); None ohne Messung."""
+        hw = hardware or {}
+        if not hw.get("tokens_per_s"):
+            return None
+        return recommend_max_citizens(hw, self.minutes_per_world_hour)
 
     def step(self) -> int:
         with self._step_lock:
@@ -251,6 +280,7 @@ class World(LifecycleMixin):
             "running": self.running,
             "phase": self.phase,
             "ticks_per_second": self.ticks_per_second,
+            "minutes_per_world_hour": self.minutes_per_world_hour,
             "market": {g["id"]: {k: g[k] for k in ("last_price", "volume", "best_bid", "best_ask")}
                        for g in market},
             "events": [e.to_dict() for e in self.events.active(tick)],
@@ -322,7 +352,7 @@ class World(LifecycleMixin):
             self._thread.join(timeout=5)
 
     def _run(self) -> None:
-        next_at = time.monotonic()
+        base = next_at = time.monotonic()      # base: geplante Zeit des letzten Ticks
         last_check = 0.0
         while not self._stop.is_set():
             now = time.monotonic()
@@ -334,7 +364,11 @@ class World(LifecycleMixin):
                     log.exception("Fehler im Wächter")
             if not self.running or self._barrier is not None:
                 self._stop.wait(0.05)
-                next_at = time.monotonic()
+                base = next_at = time.monotonic()
+                continue
+            next_at = min(next_at, base + 1.0 / self.ticks_per_second)   # Tempo live änderbar (Leitstelle)
+            if now < next_at:
+                self._stop.wait(min(next_at - now, 0.25))
                 continue
             try:
                 if self.checkpoint_due():
@@ -346,12 +380,10 @@ class World(LifecycleMixin):
                 self.logs.add("master", "Fehler im Welttakt – Welt angehalten (Details im Server-Log)",
                               level="error", tick=self.tick)
                 self.pause()
-            next_at += 1.0 / self.ticks_per_second
-            delay = next_at - time.monotonic()
-            if delay < 0:
-                next_at = time.monotonic()
-                delay = 0
-            self._stop.wait(delay)
+            base = next_at
+            next_at = base + 1.0 / self.ticks_per_second
+            if next_at < time.monotonic():
+                base = next_at = time.monotonic()
 
     # --- Anfragen der Knoten ---------------------------------------------------
     def _own(self, node: NodeInfo, account: Any) -> str:
@@ -438,6 +470,8 @@ class World(LifecycleMixin):
                 "entities": self._entities(node) if node else [], "error": error,
                 "waiting": not node, "rejected": bool(rec.get("rejected")), "phase": self.phase,
                 "mac": rec.get("mac", ""),
+                "max_citizens": self.recommended_max_citizens(rec.get("hardware")),
+                "minutes_per_world_hour": self.minutes_per_world_hour,
                 "config": self.config.raw_text if node else "",
                 "state": self.node_state(node) if node else None,
                 "model": self.models.default() if node else None,
@@ -541,6 +575,7 @@ class World(LifecycleMixin):
             cp_ts = rec["checkpoint_ts"]
             out.append({"machine": rec["id"], "mac": rec["mac"], "hostname": rec["hostname"],
                         "hardware": rec["hardware"], "status": status, "node": node,
+                        "max_citizens": self.recommended_max_citizens(rec["hardware"]),
                         "role": valid.get(node or "", ""), "online": alive,
                         "rejected": rec["rejected"],
                         "seen": round(now - rec["last_seen"], 1) if rec["last_seen"] else None,
@@ -624,8 +659,13 @@ class World(LifecycleMixin):
         if typ == m.T_TRANSFER:
             src = self._own(node, data["from"])
             dst = str(data["to"])
-            tx = self.ledger.transfer(src, dst, int(data["amount"]), kind="transfer",
-                                      memo=str(data.get("memo", ""))[:200], tick=tick)
+            memo = str(data.get("memo", ""))[:200]
+            purpose = str(data.get("purpose", ""))
+            if purpose in ("steuer", "buergergeld") and self.central is not None and self.central.enabled:
+                route = self.central.route_tax if purpose == "steuer" else self.central.route_benefit
+                tx = route(src, dst, int(data["amount"]), tick, memo or purpose)   # Finanzamt / Harz-IV-Bank
+            else:
+                tx = self.ledger.transfer(src, dst, int(data["amount"]), kind="transfer", memo=memo, tick=tick)
             return {"ok": True, "transaction": tx}
         if typ == m.T_ANSWER:
             self._on_answer(node, data)
@@ -805,6 +845,11 @@ class World(LifecycleMixin):
                 "running": self.running,
                 "phase": self.phase,
                 "ticks_per_second": self.ticks_per_second,
+                "minutes_per_world_hour": self.minutes_per_world_hour,
+                "think": {"minutes_per_world_hour": self.minutes_per_world_hour, "model": self.config.model,
+                          "budget_per_hour": self.config.think_budget_per_hour,
+                          "max_citizens": {r["id"]: self.recommended_max_citizens(r["hardware"])
+                                           for r in self.registry.all()}},
                 "firms": [self._firm_view(f, now) for f in self.config.firms],
                 "cities": [self._city_view(c, now) for c in self.config.cities],
                 "labor": self.labor.summary(),

@@ -261,6 +261,25 @@ class Central:
             self._last_tx = max(self._last_tx, rows[0]["id"])
         return total
 
+    # --- Steuer und Bürgergeld über die Zentralfirmen ----------------------------------
+    def route_tax(self, src: str, dst: str, amount: int, tick: int = 0, memo: str = "Steuer") -> int:
+        """Steuer läuft durch das Finanzamt (src -> Finanzamt -> dst, eine Transaktion). Das Finanzamt behält
+        nichts: für Zahler und Stadtkasse ändert sich wirtschaftlich nichts, die Buchungen sind aber sichtbar."""
+        return self._route("finanzamt", "tax", "tax_transfer", src, dst, amount, tick, memo)
+
+    def route_benefit(self, src: str, dst: str, amount: int, tick: int = 0, memo: str = "Bürgergeld") -> int:
+        """Bürgergeld/Arbeitslosengeld läuft durch die Harz-IV-Bank (Stadtkasse -> Harz-IV-Bank -> Haushalte)."""
+        return self._route("harzbank", "benefit_in", "benefit", src, dst, amount, tick, memo)
+
+    def _route(self, firm_id: str, kind_in: str, kind_out: str, src: str, dst: str, amount: int,
+               tick: int, memo: str) -> int:
+        f = self.firms[firm_id]
+        tx = self.ledger.transfer_via(src, f.account, dst, amount, kind_in, kind_out, memo, tick)
+        with self._lock:
+            f.stats["durchgeleitet"] = f.stats.get("durchgeleitet", 0) + int(amount)
+            f.stats["buchungen"] = f.stats.get("buchungen", 0) + 1
+        return tx
+
     # --- Wirkung / Anzeige ---------------------------------------------------
     def mood(self, tick: int) -> int:
         return self.events.mood(tick)

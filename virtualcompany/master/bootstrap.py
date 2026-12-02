@@ -39,6 +39,8 @@ def build_world(config: Config, db_path: str | None = None, broker: Broker | Non
                       trigger=lambda kind: world.trigger_event(kind))
     central.setup(world.tick)
     world.central = central
+    if central.enabled:                        # Lohnsteuer läuft über das Finanzamt (ohne Änderung der Beträge)
+        world.labor.tax_router = central.route_tax
 
     # Patente, Insolvenz (Hooks: Ideen, Produktion, Welttakt)
     patents = PatentRegister(ledger, production, SYSTEM_STATE,

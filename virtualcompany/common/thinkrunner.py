@@ -49,7 +49,7 @@ class Thinker:
         self.fixed_budget = int(fixed_budget)
         self.minutes_per_world_hour = float(minutes_per_world_hour)
         budget = budget_per_hour or self._derived_budget()
-        self.planner = ThinkPlanner(budget if llm_available else 0)
+        self.planner = ThinkPlanner(budget if llm_available else 0, chat_reserve=0.0)   # Chat läuft nicht über den Läufer
         self._hour: int | None = None
         self._done: "queue.Queue[tuple[Task, Any, bool]]" = queue.Queue()
         self._work: "queue.Queue[Task | None]" = queue.Queue()

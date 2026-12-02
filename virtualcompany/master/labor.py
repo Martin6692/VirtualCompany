@@ -47,6 +47,7 @@ class Applicant:
     min_wage: int
     skill: float
     tick: int
+    prefer: str = ""       # Wunschfirma (Jobtipp, empfohlene Firma nach Jobwechsel); wird beim Matching bevorzugt
 
 
 @dataclass
@@ -82,6 +83,8 @@ class LaborMarket:
         self.contracts: dict[tuple[str, int], Contract] = {}
         self._lock = threading.RLock()
         self._dirty = False
+        # Lohnsteuer über das Finanzamt buchen (bootstrap hängt Central.route_tax ein); sonst direkt an die Stadt
+        self.tax_router = None
         self._cities = {c.id: c for c in config.cities}
         self.stats: dict[str, Any] = {"hired": 0, "fired": 0, "quit": 0, "unpaid": 0}
         self._load()
@@ -141,7 +144,8 @@ class LaborMarket:
                 if (city, cid) in self.contracts:
                     continue
                 self.applicants[(city, cid)] = Applicant(city, cid, max(1, int(p["min_wage"])),
-                                                         float(p.get("skill", 1.0)), tick)
+                                                         float(p.get("skill", 1.0)), tick,
+                                                         str(p.get("prefer") or "")[:80])
                 n += 1
         return n
 
@@ -225,18 +229,33 @@ class LaborMarket:
                 self._dirty = True
 
     def _match(self, tick: int, frozen: frozenset[str] | set[str] = frozenset()) -> None:
+        """Freie Stellen besetzen. Wer eine Wunschfirma nennt (``prefer``), wird dort zuerst genommen und ist für
+        andere Firmen gesperrt, solange die Wunschfirma freie Stellen hat und den Mindestlohn zahlt."""
+        free_of = {f: o.slots - self.employees(f) for f, o in self.openings.items()}
+        reserved: dict[tuple[str, int], str] = {}
+        for firm, op in self.openings.items():
+            if free_of[firm] <= 0 or firm in frozen:
+                continue
+            wish = sorted((a for a in self.applicants.values() if a.prefer == firm and (a.city, a.cid) not in self.contracts
+                           and a.min_wage <= op.wage), key=lambda a: -a.skill)
+            for a in wish[:free_of[firm]]:
+                reserved[(a.city, a.cid)] = firm
         for firm, op in sorted(self.openings.items(), key=lambda kv: -kv[1].wage):
             free = op.slots - self.employees(firm)
             if free <= 0 or firm in frozen:
                 continue
             pool = sorted((a for a in self.applicants.values()
-                           if (a.city, a.cid) not in self.contracts and a.min_wage <= op.wage), key=lambda a: -a.skill)
+                           if (a.city, a.cid) not in self.contracts and a.min_wage <= op.wage
+                           and reserved.get((a.city, a.cid), firm) == firm),
+                          key=lambda a: (reserved.get((a.city, a.cid)) != firm, -a.skill))
             for a in pool[:free]:
                 con = Contract(a.city, a.cid, firm, op.wage, tick)
                 self.contracts[con.key] = con
                 self.applicants.pop((a.city, a.cid), None)
                 self.stats["hired"] += 1
                 self._dirty = True
+                if a.prefer == firm:
+                    self.stats["preferred"] = self.stats.get("preferred", 0) + 1
 
     def _pay(self, tick: int, frozen: frozenset[str] | set[str] = frozenset()) -> dict[str, CityPayroll]:
         result: dict[str, CityPayroll] = {c: CityPayroll() for c in self._cities}
@@ -277,7 +296,9 @@ class LaborMarket:
                     if net > 0:
                         self.ledger.transfer(firm, city.households_account, net, kind="wages",
                                              memo="Löhne", tick=tick)
-                    if tax > 0:
+                    if tax > 0 and self.tax_router is not None:
+                        self.tax_router(firm, city.id, tax, tick, "Lohnsteuer")
+                    elif tax > 0:
                         self.ledger.transfer(firm, city.id, tax, kind="tax", memo="Lohnsteuer", tick=tick)
                 except InsufficientFunds:
                     pass  # durch die Vorprüfung nicht zu erwarten

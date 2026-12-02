@@ -294,7 +294,8 @@ class CityNode(NodeBase):
             tax, _net = e.distribute_wages(delta)
             if tax > 0:
                 self._take(e, tax)
-                self.send(m.T_TRANSFER, {"from": hh_acc, "to": city.id, "amount": tax, "memo": "Lohnsteuer"})
+                self.send(m.T_TRANSFER, {"from": hh_acc, "to": city.id, "amount": tax, "memo": "Lohnsteuer",
+                                                "purpose": "steuer"})
         else:
             e.scale_wallets(hh["balance"])
 
@@ -303,7 +304,7 @@ class CityNode(NodeBase):
         benefit = e.pay_benefits(cash)
         if benefit > 0:
             self.send(m.T_TRANSFER, {"from": city.id, "to": hh_acc, "amount": benefit,
-                                     "memo": "Arbeitslosengeld"})
+                                     "memo": "Arbeitslosengeld", "purpose": "buergergeld"})
         payout = e.surplus_payout(cash - benefit, city.treasury)
         if payout > 0:
             self.send(m.T_TRANSFER, {"from": city.id, "to": hh_acc, "amount": payout,

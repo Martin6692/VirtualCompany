@@ -194,8 +194,8 @@ class Client:
                 strat = OllamaStrategist(config, client=llm, fallback=strat)
             # Das Gedächtnis des Chefs kommt aus dem Master (state), nicht aus einer lokalen Datei.
             return FirmNode(self.broker, firm, config, strategist=strat, llm=llm, memory=FirmMemory(None),
-                            state=state)
-        return CityNode(self.broker, a["node"], config, llm=llm, state=state)
+                            state=state, bench=self.hardware)
+        return CityNode(self.broker, a["node"], config, llm=llm, state=state, bench=self.hardware)
 
     def ensure_model(self, a: dict[str, Any]) -> None:
         """Das KI-Modell des Masters holen (HTTP im Intranet, Prüfsumme) und bei Ollama anmelden."""
@@ -239,11 +239,23 @@ class Client:
             return
         self.node_id = a["node"]
         self.node.start()
+        self._check_capacity(a)
         for level, text in self._notes:
             self.node.log(text, level=level)
         self._notes.clear()
         log.info("Rolle übernommen: %s (%s) %s%s", a["node"], a["role"], ", ".join(a.get("entities", [])),
                  " (Stand vom Master)" if a.get("state") else "")
+
+    def _check_capacity(self, a: dict[str, Any]) -> None:
+        """Der Master empfiehlt aus den Messwerten dieses PCs eine Höchstzahl Bürger: zu viele melden."""
+        limit = a.get("max_citizens")
+        cities = getattr(self.node, "cities", None)
+        if not limit or not cities:
+            return
+        total = sum(st.city.citizens for st in cities.values())
+        if total > int(limit):
+            self.node.log(f"{total} Bürger auf diesem PC, empfohlen sind höchstens {limit} "
+                          "(Rechenleistung/Arbeitsspeicher laut Messung)", level="warn")
 
     def _stop_node(self) -> None:
         if self.node is not None:

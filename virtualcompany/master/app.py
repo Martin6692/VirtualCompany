@@ -12,6 +12,7 @@ API (JSON):
     GET  /api/transactions?limit=&account=
     POST /api/world/start | pause | step
     POST /api/world/speed               {"ticks_per_second": 2}
+    POST /api/sim/speed                 {"minutes_per_world_hour": 2.0}  Echtminuten je Weltstunde (live)
     POST /api/sim/start | stop          Simulation starten (aus der Lobby) / geordnet beenden
     POST /api/machines/<id>/approve     {"node": "client-2"} optional, sonst nächster freier Platz
     POST /api/machines/<id>/reject | assign
@@ -148,6 +149,16 @@ def create_app(world: World) -> Flask:
         except ValueError as e:
             return fail(str(e), 409)
         return ok(phase=world.phase, tick=world.tick)
+
+    @app.post("/api/sim/speed")
+    def sim_speed():
+        """Echtminuten je Weltstunde live ändern: wirkt im Tick-Takt und im Denkbudget der Knoten (docs/07)."""
+        body = request.get_json(silent=True) or {}
+        try:
+            mpwh = world.set_minutes_per_world_hour(float(body.get("minutes_per_world_hour")))
+        except (TypeError, ValueError):
+            return fail("minutes_per_world_hour muss eine Zahl größer 0 sein")
+        return ok(minutes_per_world_hour=mpwh, ticks_per_second=world.ticks_per_second)
 
     @app.post("/api/sim/stop")
     def sim_stop():

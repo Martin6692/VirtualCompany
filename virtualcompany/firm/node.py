@@ -468,7 +468,8 @@ class FirmNode(NodeBase):
         for i, c in enumerate(cities):
             share = tax - paid if i == len(cities) - 1 else int(tax * c.citizens / total_citizens)
             if share > 0:
-                self.send(m.T_TRANSFER, {"from": self.firm.id, "to": c.id, "amount": share, "memo": "Gewinnsteuer"})
+                self.send(m.T_TRANSFER, {"from": self.firm.id, "to": c.id, "amount": share, "memo": "Gewinnsteuer",
+                                              "purpose": "steuer"})
                 paid += share
         self.log(f"Gewinnsteuer {eur(tax)} an die Städte gezahlt", agent="chef")
 
