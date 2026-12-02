@@ -33,7 +33,7 @@ from urllib.parse import urlparse
 
 from virtualcompany.common import messages as m
 from virtualcompany.common.config import Config, ConfigError, load_config_text
-from virtualcompany.common.identity import mac_address, mac_from_machine_id, machine_id  # noqa: F401
+from virtualcompany.common.identity import mac_address, mac_from_machine_id, machine_id, normalize_mac  # noqa: F401
 from virtualcompany.common.intranet import NotIntranetError, require_intranet
 from virtualcompany.common.modelstore import ModelError, fetch_model, import_model
 from virtualcompany.master.broker import Broker, make_broker
@@ -326,6 +326,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="Adresse des Redis auf dem Master (nur Intranet)")
     ap.add_argument("--machine", default=env("VC_MACHINE"),
                     help="Kennung dieses Rechners (Standard: pc-<MAC-Adresse>)")
+    ap.add_argument("--mac", default=env("VC_MAC"),
+                    help="MAC-Adresse statt der echten Netzwerkkarte (nur für Tests: mehrere Clients auf einem Rechner)")
     ap.add_argument("--model", default=env("VC_MODEL"), help="Ollama-Modell (Standard: das des Masters)")
     ap.add_argument("--ollama-url", default=env("VC_OLLAMA_URL"))
     ap.add_argument("--master-url", default=env("VC_MASTER_URL"),
@@ -354,7 +356,10 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as e:
         print(f"Keine Verbindung zum Master-Bus: {e}", file=sys.stderr)
         return 3
-    mac = mac_address()
+    mac = normalize_mac(args.mac) if args.mac else mac_address()
+    if args.mac and not mac:
+        print(f"Fehler: --mac '{args.mac}' ist keine MAC-Adresse", file=sys.stderr)
+        return 2
     client = Client(broker, args.machine or machine_id(mac), args.model, args.ollama_url, mac=mac,
                     data_dir=args.data_dir, shutdown_cmd=args.shutdown_cmd, wipe_paths=wipe_paths,
                     master_url=args.master_url, master_host=urlparse(args.redis).hostname,

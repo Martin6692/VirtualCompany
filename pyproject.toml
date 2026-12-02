@@ -13,3 +13,4 @@ include = ["virtualcompany*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: langsamer Ende-zu-Ende-Test mit echten Prozessen (nur mit RUN_SLOW=1)"]
