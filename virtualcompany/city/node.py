@@ -40,7 +40,7 @@ class CityState:
         self.batches: dict[int, tuple[int, Batch]] = {}   # Order-ID -> (Tick, Batch)
         self.last_status: dict[str, Any] = {}
         self.labor_active = False      # der Master führt Arbeitsverträge für diese Stadt
-        self.social = SocialEngine(city.id, city.name, llm=None)
+        self.social = SocialEngine(city.id, city.name, llm=None, tags=city.tags)
         self.firm_ctx: dict[str, Any] = {}   # Firmen laut Lohnabrechnung: Name, Durchschnittslohn
         self.prefer: dict[int, tuple[str, int]] = {}   # Bürger -> (empfohlene Firma, gültig bis Tick), nach Jobwechsel
 
@@ -335,7 +335,7 @@ class CityNode(NodeBase):
         # 4. Einkauf
         reserved = sum(o["remaining"] * o["limit"] for o in hh.get("open_orders", []))
         free = hh["balance"] - tax - reserved
-        for batch in e.plan(self.prices, self.demand, self.sim_time, free):
+        for batch in e.plan(self.prices, self.demand_by_city.get(city.id, self.demand), self.sim_time, free):
             self.send(m.T_ORDER, {"account": hh_acc, "good": batch.good, "side": "buy", "qty": batch.qty,
                                   "limit": batch.limit, "ttl": 1},
                       on_result=self._order_result(st, batch))

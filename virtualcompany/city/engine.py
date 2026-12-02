@@ -28,20 +28,16 @@ from typing import Any
 from virtualcompany.city.mind import CityMind
 from virtualcompany.city.life import LifeModel
 from virtualcompany.common.config import CityConfig, Config
-from virtualcompany.common.persona import Persona
-
-FIRST_NAMES = ("Anna", "Ben", "Clara", "David", "Elif", "Felix", "Greta", "Hannes", "Ida", "Jonas",
-               "Katja", "Lukas", "Mia", "Nils", "Olga", "Paul", "Rana", "Sven", "Tina", "Uwe",
-               "Vera", "Willi", "Xenia", "Yusuf", "Zoe", "Emil", "Lena", "Max", "Nora", "Otto")
-LAST_NAMES = ("Berger", "Dietrich", "Engel", "Fischer", "Graf", "Hoffmann", "Jung", "Keller", "Lang",
-              "Maier", "Neumann", "Ostermann", "Peters", "Richter", "Schmid", "Thomas", "Vogel", "Weber")
+from virtualcompany.common.persona import (FIRST_NAMES, LAST_NAMES, Persona, hobby_of, home_of, occupation_of,
+                                           pick_last_name)
 
 SLEEP_FROM, SLEEP_TO = 23, 6      # Stunden, in denen niemand einkauft
 MAX_UNITS_PER_TICK = 6            # so viel kauft ein Bürger pro Bedürfnis und Tick höchstens
 EMA_TICKS = 24.0                  # Glättung des Lohneinkommens für die Beschäftigung
 START_EMPLOYMENT = 0.85           # Annahme beim ersten Start
 SHIFT_FACTOR = 3.0                # ein Arbeitsplatz arbeitet 8 von 24 Stunden: 3 Beschäftigte je Arbeitseinheit
-VERBS = {"hunger": "essen", "energie": "nutzen", "freizeit": "genießen", "kleidung": "anziehen"}
+VERBS = {"hunger": "essen", "energie": "nutzen", "freizeit": "genießen", "kleidung": "anziehen", "genuss": "genießen",
+         "imbiss": "essen", "waerme": "heizen", "information": "lesen", "hausrat": "benutzen"}
 PRICE_TIERS = 4                   # so viele Preisstufen pro Gut und Tick
 
 
@@ -201,7 +197,7 @@ class CityEngine:
     def _make_citizen(self, i: int) -> Citizen:
         r = self.rng
         c = Citizen(
-            id=i + 1, name=f"{r.choice(FIRST_NAMES)} {r.choice(LAST_NAMES)}",
+            id=i + 1, name=f"{r.choice(FIRST_NAMES)} {pick_last_name(r, self.city.tags)}",
             skill=round(r.uniform(0.8, 1.4), 2), thrift=round(r.uniform(0.6, 1.4), 2),
             appetite=round(r.uniform(0.8, 1.2), 2), job_rank=r.random())
         c.needs = {n: round(r.uniform(0, 40), 1) for n in self.needs}
@@ -627,14 +623,26 @@ class CityEngine:
     def _level(v: float) -> str:
         return "satt" if v < 25 else "ein bisschen" if v < 50 else "ziemlich" if v < 80 else "sehr"
 
+    def occupation(self, c: Citizen) -> str:
+        """Berufsbezeichnung nach dem, was die Firma des Bürgers herstellt."""
+        firm = next((f for f in self.config.firms if f.id == c.employer), None)
+        products = [self.config.recipes[r].product for r in (firm.recipes if firm else ()) if r in self.config.recipes]
+        return occupation_of(self.city.id, c.id, products)
+
     def persona(self, c: Citizen, sim_time: datetime, city_name: str) -> Persona:
         eur = lambda cents: f"{cents / 100:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
         mood = c.mood(self.weights)
         activity = self.activity(c, sim_time)
         job = (f"Ich arbeite bei {self.firm_name(c.employer)} und verdiene {eur(c.wage * 24 // 3)} am Tag."
                if c.employed and c.employer else "Ich habe gerade keine Arbeit und suche eine Stelle.")
+        beruf = self.occupation(c) if c.employed and c.employer else ""
+        if beruf:
+            job = f"Ich arbeite als {beruf}. " + job
+        strasse, viertel = home_of(self.city.id, c.id, self.city.tags)
+        hobby = hobby_of(self.city.id, c.id)
         needs = {n: self._level(v) for n, v in c.needs.items()}
-        facts = [f"Ich heiße {c.name} und wohne in {city_name}.", job,
+        facts = [f"Ich heiße {c.name} und wohne in {city_name}, {strasse} im Viertel {viertel}.", job,
+                 f"In meiner Freizeit mache ich gern: {hobby}.",
                  f"Mein Geld: {eur(c.cash)}." + (" Ich gehe sparsam damit um." if c.thrift > 1.15 else
                                                   " Ich gebe gern Geld aus." if c.thrift < 0.85 else ""),
                  "Meine Stimmung: " + ("gut" if mood >= 70 else "so lala" if mood >= 45 else "schlecht") + ".",
@@ -649,6 +657,8 @@ class CityEngine:
             "essen": f"Mein Hunger ist {needs.get('hunger', '?')}. " + (f"Ich habe noch {c.stock.get('brot', 0)} Brot zu Hause."
                                                                          if 'brot' in c.stock else ""),
             "stimmung": "Mir geht es " + ("gut." if mood >= 70 else "so lala." if mood >= 45 else "nicht gut."),
+            "wohnen": f"Ich wohne in {city_name}, {strasse}, im Viertel {viertel}.",
+            "hobby": f"Am Feierabend und am Wochenende macht mir {hobby} am meisten Spaß.",
             "preis": "Ich achte auf die Preise, " + ("denn ich muss sparen." if c.thrift > 1.15 else "aber ich gönne mir gern etwas."),
         }
         extra_facts, extra_topics = self.minds.persona_extras(c)
