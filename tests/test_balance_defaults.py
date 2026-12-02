@@ -71,3 +71,24 @@ def test_example_world_is_stable_for_30_days():
     last = rows[-1]
     assert last["stimmung"] > 50 and last["arbeitslos"] < 0.5 and last["verzweifelt"] < 20
     assert not bal.verdicts(rows, problems)
+
+
+def test_firms_expand_with_credit_when_population_grows():
+    """Bei mehr Einwohnern als geplant (Nachfragedruck, viele Bewerber) bauen die Firmen Kapazität aus, auf Kredit."""
+    from virtualcompany.engine import attach_engine_nodes
+    from virtualcompany.master.bootstrap import build_world
+    from virtualcompany.master.broker import MemoryBroker
+
+    cfg = load_config(ROOT / "config" / "welt-voll.toml")
+    cfg = replace(cfg, cities=tuple(replace(c, citizens=int(c.citizens * 1.6)) for c in cfg.cities))
+    broker = MemoryBroker()
+    world = build_world(cfg, db_path=":memory:", broker=broker)
+    attach_engine_nodes(broker, cfg, seed=1)
+    world.start()
+    cap0 = sum(world.production.facility_capacity(f.id) for f in cfg.firms)
+    for _ in range(45 * 24):
+        world.step()
+    cap1 = sum(world.production.facility_capacity(f.id) for f in cfg.firms)
+    loans = [ln for ln in world.bank.loans.values() if ln.purpose.startswith("Investition")]
+    assert cap1 > cap0 + 4 and loans
+    assert world.ledger.check_invariants() == [] and world.ledger.total_money() == 0

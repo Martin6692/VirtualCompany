@@ -132,6 +132,9 @@ def verdicts(rows: list[dict[str, Any]], problems: list[str]) -> list[str]:
         out.append("Realgeld (Firmen, Haushalte, Städte) explodiert (> 3-fach)")
     if real(last) < 0.4 * real(first):
         out.append("Realgeld (Firmen, Haushalte, Städte) bricht ein (< 40 %)")
+    circ = lambda r: real(r) + r["zentral"]                                    # Realgeld plus Zentralkonten
+    if abs(circ(last) - circ(first)) > 0.15 * max(1, circ(first)):
+        out.append(f"Realgeld plus Zentralkonten nicht im Kreislauf: {circ(first) / 100:,.0f} -> {circ(last) / 100:,.0f} €")
     for g in last["preis_rel"]:
         if not 0.2 <= last["preis_rel"][g] <= 5.0:
             out.append(f"Preis {g} außerhalb 0,2..5 x Richtwert: {last['preis_rel'][g]:.2f}")
