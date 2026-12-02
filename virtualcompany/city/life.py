@@ -524,7 +524,7 @@ class LifeModel:
     # --- Kinder ---------------------------------------------------------------------
     def _births(self) -> None:
         cfg, r = self.cfg, self.rng
-        p_day = daily_p(cfg.birth_chance_per_year)
+        p_day = daily_p(cfg.birth_chance_per_year) * self.birth_damping()
         if p_day <= 0:
             return
         for pid in sorted(self.persons):
@@ -538,6 +538,22 @@ class LifeModel:
                 continue
             if r.random() < p_day:
                 self._birth(mom, h)
+
+    def birth_damping(self) -> float:
+        """Faktor 0..1 auf die Geburtenrate: sinkt bei hoher Arbeitslosigkeit (Arbeitsalter) und knappem Wohnraum,
+        damit die Bevölkerung nicht unbegrenzt wächst (``birth_unemployment_limit``, ``housing_capacity``)."""
+        cfg, eng = self.cfg, self.engine
+        factor = 1.0
+        if cfg.birth_unemployment_limit > 0:
+            workers = [c for c in eng.citizens if self.is_worker(c.id)]
+            if len(workers) >= 10:
+                u = 1.0 - sum(1 for c in workers if c.employed) / len(workers)
+                lim = cfg.birth_unemployment_limit
+                factor *= max(0.0, min(1.0, (lim - u) / (lim * 0.5)))
+        if cfg.housing_capacity > 0:
+            cap = cfg.housing_capacity * max(1, eng.city.citizens)
+            factor *= max(0.0, min(1.0, (cap - len(eng.citizens)) / (cap * 0.2)))
+        return factor
 
     def _birth(self, mom: Person, h: Household) -> int:
         eng, r = self.engine, self.rng

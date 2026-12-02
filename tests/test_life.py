@@ -237,7 +237,7 @@ def test_scale_wallets_keeps_household_accounts(config):
 
 
 def test_money_is_conserved_over_years(config):
-    e = make(config, birth_chance_per_year=0.3, partner_chance_per_year=0.5, separation_chance_per_year=0.1,
+    e = make(config, birth_chance_per_year=0.3, partner_chance_per_year=0.5, separation_chance_per_year=0.1, housing_capacity=0, birth_unemployment_limit=0,
              mortality_base=0.0005, inheritance_tax=0.1, move_chance_per_year=0)
     total, escheat = e.wallet_sum(), 0
     for year in range(3):
@@ -389,3 +389,23 @@ def test_dead_and_children_do_not_apply_for_jobs(life_world):
         e = st.engine
         ids = {a["id"] for a in e.applicants()}
         assert ids <= {c.id for c in e.citizens if e.life.is_worker(c.id)}
+
+
+# --- Geburtenrate dämpft sich (Arbeitslosigkeit, Wohnraum) ---------------------------------------------------
+def test_birth_damping_by_unemployment_and_housing(config):
+    e = make(config, housing_capacity=0, birth_unemployment_limit=0.3)
+    workers = [c for c in e.citizens if e.life.is_worker(c.id)]
+    assert len(workers) >= 10
+    for c in workers:
+        c.employed = True
+    assert e.life.birth_damping() == 1.0
+    for c in workers[:int(len(workers) * 0.2)]:         # 20 % arbeitslos: gedämpft
+        c.employed = False
+    assert 0 < e.life.birth_damping() < 1
+    for c in workers:
+        c.employed = False                               # alle arbeitslos: keine Geburten
+    assert e.life.birth_damping() == 0.0
+    e2 = make(config, housing_capacity=1.0, birth_unemployment_limit=0)
+    assert e2.life.birth_damping() == 0.0                # Stadt voll (Einwohner >= Wohnraum)
+    e3 = make(config, housing_capacity=3.0, birth_unemployment_limit=0)
+    assert e3.life.birth_damping() == 1.0
