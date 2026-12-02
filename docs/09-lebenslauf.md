@@ -61,6 +61,7 @@ Ein Haushalt zieht mit Wahrscheinlichkeit `move_chance_per_year` in eine zufäll
 | `inheritance_tax` | 0.0 | Anteil des Erbes an die Stadtkasse |
 | `move_chance_per_year` | 0.03 | je Haushalt |
 | `pool_share`, `pocket_reserve`, `topup_floor`, `leave_home_gift` | 0.3, 10000, 3000, 0.1 | Geld im Haushalt (Cent) |
+| `child_benefit` | 0.5 | Kindergeld aus der Stadtkasse: Anteil des Arbeitslosengelds je Kind und Schüler und Tick (0 = aus), siehe [Balance](14-balance.md) |
 
 Raten sind Jahreswahrscheinlichkeiten und werden je Tag umgerechnet. Unbekannte Schlüssel und unsinnige Werte lehnt die Konfiguration ab.
 

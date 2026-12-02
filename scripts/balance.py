@@ -64,6 +64,7 @@ def collect(world, nodes, config) -> dict[str, Any]:
         "gruendungen": len(world.insolvency.founders),
         "haushalte": sum(world.ledger.balance(c.id + ":haushalte") for c in config.cities),
         "stadtkassen": sum(world.ledger.balance(c.id) for c in config.cities),
+        "zentral": sum(a["balance"] for a in world.ledger.accounts() if a["kind"] == "central"),
     }
 
 
@@ -117,8 +118,11 @@ def verdicts(rows: list[dict[str, Any]], problems: list[str]) -> list[str]:
         out.append("Stimmung dauerhaft unter 40 (Todesspirale)")
     if statistics.mean(r["arbeitslos"] for r in tail) > 0.5:
         out.append("Arbeitslosigkeit dauerhaft über 50 %")
-    if last["umlauf"] > 6 * max(1, first["umlauf"]):
-        out.append("Geldmenge explodiert (> 6-fach)")
+    real = lambda r: r["firmen_summe"] + r["haushalte"] + r["stadtkassen"]     # ohne Zentralfirmen-Konten
+    if real(last) > 3 * max(1, real(first)):
+        out.append("Realgeld (Firmen, Haushalte, Städte) explodiert (> 3-fach)")
+    if real(last) < 0.4 * real(first):
+        out.append("Realgeld (Firmen, Haushalte, Städte) bricht ein (< 40 %)")
     for g in last["preis_rel"]:
         if not 0.2 <= last["preis_rel"][g] <= 5.0:
             out.append(f"Preis {g} außerhalb 0,2..5 x Richtwert: {last['preis_rel'][g]:.2f}")
@@ -127,13 +131,15 @@ def verdicts(rows: list[dict[str, Any]], problems: list[str]) -> list[str]:
 
 def table(rows: list[dict[str, Any]], goods: list[str], markdown: bool) -> str:
     head = ["Tag", "Einw.", "Stimmung", "Arbeitsl.", "Firmen € Summe", "Firmen € min", "Zins", "Kredite €",
-            "Ausf.", "Insolv.", "Neugr.", "frei", "Umlauf €", "Ledger"] + [f"{g[:7]} x" for g in goods]
+            "Ausf.", "Insolv.", "Neugr.", "frei", "Real €", "Zentral €", "Ledger"] + [f"{g[:7]} x" for g in goods]
     lines = []
     for r in rows:
         lines.append([str(r["tag"]), str(r["bevoelkerung"]), f"{r['stimmung']:.1f}", f"{r['arbeitslos']:.0%}",
                       f"{r['firmen_summe'] / 100:,.0f}", f"{r['firmen_min'] / 100:,.0f}", f"{r['zins']:.1%}",
                       f"{r['kredite'] / 100:,.0f}", str(r["ausfaelle"]), str(r["insolvenzen"]), str(r["gruendungen"]),
-                      str(r["freie_plaetze"]), f"{r['umlauf'] / 100:,.0f}", str(r["ledger"])] +
+                      str(r["freie_plaetze"]),
+                      f"{(r['firmen_summe'] + r['haushalte'] + r['stadtkassen']) / 100:,.0f}",
+                      f"{r['zentral'] / 100:,.0f}", str(r["ledger"])] +
                      [f"{r['preis_rel'].get(g, 0):.2f}" for g in goods])
     if markdown:
         out = ["| " + " | ".join(head) + " |", "|" + "|".join("---" for _ in head) + "|"]
