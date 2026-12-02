@@ -45,6 +45,10 @@ KEYWORDS: dict[str, tuple[str, ...]] = {
     "stimmung": ("wie geht", "stimmung", "zufrieden", "glücklich", "gut gehts", "gut geht"),
     "preis": ("preis", "teuer", "billig", "kosten", "markt"),
     "ziel": ("ziel", "plan", "strategie", "idee", "zukunft", "vorhaben", "wünsch"),
+    "erinnerung": ("erinner", "gestern", "tagebuch", "passiert", "erlebt", "früher"),
+    "gefuehl": ("fühl", "gefühl", "angst", "ärger", "wütend", "einsam", "traurig", "freust"),
+    "beziehung": ("freund", "familie", "partner", "nachbar", "feind", "beziehung", "mögen", "magst"),
+    "meinung": ("meinung", "halten sie von", "hältst", "denkst", "gerücht", "chef", "stadt", "vertrau"),
     "lager": ("lager", "vorrat", "bestand", "produz", "herstell"),
 }
 

@@ -189,6 +189,7 @@ class CityNode(NodeBase):
                      f"{stats['mood']:.0f}/100, Haushaltskasse {eur(hh['balance'])}, "
                      f"{sum(stats['consumed_today'].values())} Einheiten verbraucht")
             quitters = e.quit_some() if st.labor_active else []
+            quitters += [i for i in e.minds.quitters() if i not in quitters]   # eigene Entscheidung (Bürger-Geist)
             if quitters:
                 self.send(m.T_QUIT, {"city": city.id, "ids": quitters})
             e.day_reset(labor_market=st.labor_active)
