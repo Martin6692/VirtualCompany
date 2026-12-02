@@ -400,5 +400,5 @@ class CityNode(NodeBase):
                       f"Bedürfnisse Ø: {needs}",
                       f"Ø Geld {eur(stats['cash_avg'])}"],
             "citizens": stats["citizens"], "stats": stats, "sample": e.sample(5), "city": city.id,
-            "people": e.cast(self.sim_time, city.name), "social": dict(st.social.stats),
+            "people": e.cast(self.sim_time, city.name, self.config.status_people), "social": dict(st.social.stats),
         }

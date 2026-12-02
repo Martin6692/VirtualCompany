@@ -90,6 +90,28 @@ async function runActions(browser) {
   await page.click("#btn-start");
   await sleep(2500);
   check((await page.$eval("#phase", (e) => e.textContent)).includes("Läuft"), "Start: Phase Läuft");
+  // Weltgeschwindigkeit: Regler schickt /api/sim/speed, Anzeige folgt dem Master, Fehler werden angezeigt
+  await page.click('[data-tab="uebersicht"]');
+  const setMpwh = (v) => page.evaluate((val) => {
+    const el = document.getElementById("mpwh");
+    el.value = val; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true }));
+  }, String(v));
+  const sent = page.waitForResponse((r) => r.url().endsWith("/api/sim/speed") && r.request().method() === "POST");
+  await setMpwh(4);
+  const resp = await (await sent).json();
+  check(resp.ok === true && Math.abs(resp.minutes_per_world_hour - 4) < 0.01, "Weltgeschwindigkeit: Master übernimmt 4 min je Weltstunde");
+  await sleep(1800);
+  check(Math.abs(Number(await page.$eval("#mpwh", (e) => e.value)) - 4) < 0.01, "Weltgeschwindigkeit: Regler zeigt den Wert des Masters");
+  check((await page.$eval("#mpwh-label", (e) => e.textContent)).includes("4"), "Weltgeschwindigkeit: Anzeige zeigt 4");
+  check(((await page.$eval("#mpwh-error", (e) => e.textContent)) || "") === "", "Weltgeschwindigkeit: kein Fehler bei gültigem Wert");
+  await page.route("**/api/sim/speed", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: false, error: "Testfehler vom Master" }) }));
+  await setMpwh(8);
+  await sleep(800);
+  check((await page.$eval("#mpwh-error", (e) => e.textContent)).includes("Testfehler vom Master"), "Weltgeschwindigkeit: Fehler des Masters wird angezeigt");
+  await page.unroute("**/api/sim/speed");
+  await setMpwh(1);
+  await sleep(1200);
+  check(((await page.$eval("#mpwh-error", (e) => e.textContent)) || "") === "", "Weltgeschwindigkeit: Fehler verschwindet beim nächsten Setzen");
   // Spielstand anlegen, laden, löschen
   await page.click('[data-tab="spielstaende"]');
   await page.fill("#save-name", "Rauchtest");

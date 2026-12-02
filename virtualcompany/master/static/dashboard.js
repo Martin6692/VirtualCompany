@@ -11,6 +11,7 @@
   let S = null;                // letzter Zustand
   let tab = "uebersicht";
   let speedDragging = false;
+  let mpwhDragging = false;
   let selectedGood = null;
   const pendingNode = {};      // Rechner -> gewählter Platz (bleibt beim Neuzeichnen erhalten)
 
@@ -64,6 +65,23 @@
   speed.addEventListener("change", async () => {
     speedDragging = false;
     await act(() => VC.post("/api/world/speed", { ticks_per_second: Number(speed.value) }));
+  });
+
+  // Weltgeschwindigkeit (Echtminuten je Weltstunde) live setzen; Fehler stehen unter dem Regler
+  const mpwh = $("mpwh");
+  mpwh.addEventListener("input", () => { mpwhDragging = true; $("mpwh-label").textContent = VC.dec(Number(mpwh.value)); });
+  mpwh.addEventListener("change", async () => {
+    mpwhDragging = false;
+    const err = $("mpwh-error");
+    err.textContent = "";
+    try {
+      const r = await VC.post("/api/sim/speed", { minutes_per_world_hour: Number(mpwh.value) });
+      VC.toast(`Weltgeschwindigkeit: ${VC.dec(r.minutes_per_world_hour)} Echtminuten je Weltstunde`, "ok");
+      await refresh();
+    } catch (e) {
+      err.textContent = `Weltgeschwindigkeit nicht gesetzt: ${e.message || e}`;
+      VC.toast(e.message || String(e), "error");
+    }
   });
 
   // Knoten (Pause, Weiter, Zurücksetzen)
@@ -259,7 +277,9 @@
       kpi("Geld im Umlauf", VC.moneyShort(m.circulation, cur), "ohne Zentralbank und Staat") +
       kpi("Ledger-Prüfung", ledgerOk ? "in Ordnung" : "FEHLER", ledgerOk ? "Summe aller Salden ist 0" : `${m.problems.length} Problem(e)`, ledgerOk ? "" : "alert"));
 
-    if (S.think?.minutes_per_world_hour) { $("mpwh").value = S.think.minutes_per_world_hour; VC.setText($("mpwh-label"), VC.dec(S.think.minutes_per_world_hour)); }
+    if (S.think?.minutes_per_world_hour && !mpwhDragging && document.activeElement !== mpwh) {
+      $("mpwh").value = S.think.minutes_per_world_hour; VC.setText($("mpwh-label"), VC.dec(S.think.minutes_per_world_hour));
+    }
     $("speed-hint").textContent = S.minutes_per_tick
       ? `1 Tick = ${S.minutes_per_tick} Weltminuten. Eine Weltstunde dauert so ${VC.dec((60 / S.minutes_per_tick) / S.ticks_per_second)} Sekunden.` : "";
 

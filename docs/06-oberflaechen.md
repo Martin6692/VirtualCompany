@@ -57,13 +57,13 @@ Die Oberfläche läuft gegen den echten Master; Abweichungen von früheren Annah
 - Neue Lese-Routen: `GET /api/catalog?q=&category=&limit=`, `GET /api/patents`, `GET /api/insolvency`; vorhanden: `GET /api/wealth?city=&top=`, `GET /api/wealth/<id>`.
 - Aktionen: `POST /api/sim/start` (Lobby, Pause, Ende), `POST /api/sim/stop`, `POST /api/world/start|pause|step|speed` (`ticks_per_second`), `POST /api/machines/<machine>/approve|reject|assign` (`node`), `POST /api/saves` (`name`), `POST /api/saves/<id>/load`, `DELETE /api/saves/<id>`, `POST /api/warnings/<id>/dismiss`, `POST /api/events`, `POST /api/nodes/<node>/<cmd>`, `POST /api/ask` (`node, agent, question`), `GET /api/chat?node=&agent=`. Fehler: `{"ok": false, "error": …}`.
 - Denkbudget je Rechner: aus `hardware.tokens_per_s` und `think.minutes_per_world_hour` nach der Formel von `common/thinkbudget.py` (80 % Auslastung, 120 Token je Entscheidung); ein festes `budget_per_hour` aus der Konfiguration hat Vorrang.
-- Regler Weltgeschwindigkeit (`minutes_per_world_hour`): Platzhalter, es gibt noch keine Schreib-Route (die Konfiguration ist unveränderlich); der Wert wird angezeigt.
+- Regler Weltgeschwindigkeit (`minutes_per_world_hour`, Übersicht): schickt beim Loslassen `POST /api/sim/speed {"minutes_per_world_hour": x}`; die Anzeige folgt dem Wert des Masters (`think.minutes_per_world_hour`), Fehler stehen unter dem Regler und als Hinweis. Der Browser-Rauchtest deckt Setzen, Anzeige und Fehlerfall ab.
 
 Fehlt ein Feld, zeigt der Bereich „noch nicht verfügbar“.
 
 ## Stadt-Kiosk: Bürgerliste und Chatbox
 
-`/stadt/<n>` zeigt die vom Stadt-Knoten gemeldeten Personen (derzeit die ersten zehn, mit Tätigkeit), ein Suchfeld über Name und Tätigkeit sowie die Eingabe einer Bürger-Nummer für alle übrigen. Die Chatbox nutzt `POST /api/ask` und `GET /api/chat`; Antworten kommen vom Bürger-Geist (bei fehlendem Modell als Kurzantwort nach Regeln).
+`/stadt/<n>` zeigt die vom Stadt-Knoten gemeldeten Personen (die ersten `[ui] status_people`, Standard zehn, mit Tätigkeit), ein Suchfeld über Name und Tätigkeit sowie die Eingabe einer Bürger-Nummer für alle übrigen. Die Chatbox nutzt `POST /api/ask` und `GET /api/chat`; Antworten kommen vom Bürger-Geist (bei fehlendem Modell als Kurzantwort nach Regeln).
 
 ## Zum Ansehen und Testen
 
@@ -85,6 +85,5 @@ Handy (390 px): [Übersicht hell](screenshots/handy-hell-uebersicht.png), [Rechn
 ## Offen
 
 - Verlauf überlebt keinen Master-Neustart (bewusst, nur Anzeige).
-- Der Stadt-Knoten meldet nur zehn Personen; weitere Bürger sind nur über die Nummer erreichbar (Änderung läge in `city/node.py`).
-- Regler für `minutes_per_world_hour` ist ein Platzhalter, bis der Master den Wert zur Laufzeit ändern kann.
+- Der Stadt-Knoten meldet standardmäßig zehn Personen je Stadt (`[ui] status_people`, 1 bis 500); weitere Bürger sind über die Nummer erreichbar.
 - Die Leitstelle zeigt keine einzelnen Gebote (der Markt liefert nur bestes Gebot und Angebot mit Menge).

@@ -188,6 +188,7 @@ class Config:
     model_file: str = ""               # Datei, die Clients beim Beitritt holen (leer = keine)
     model_name: str = ""               # Name, unter dem der Client sie in Ollama anmeldet
     life: LifeConfig = field(default_factory=LifeConfig)
+    status_people: int = 10            # so viele Personen meldet der Stadt-Knoten je Stadt in status/people ([ui] status_people)
 
 
 def _req(table: dict, key: str, ctx: str) -> Any:
@@ -340,6 +341,10 @@ def parse_config(raw: dict, source: Path | None = None) -> Config:
     if citizens_per_city:
         cities = [replace(c, citizens=citizens_per_city) for c in cities]
 
+    status_people = int(raw.get("ui", {}).get("status_people", 10))
+    if not 1 <= status_people <= 500:
+        raise ConfigError("ui: status_people muss zwischen 1 und 500 liegen")
+
     start = w.get("start_time", "2027-01-01T06:00:00")
     start_time = start if isinstance(start, datetime) else datetime.fromisoformat(str(start))
 
@@ -386,4 +391,5 @@ def parse_config(raw: dict, source: Path | None = None) -> Config:
         model_file=str(md.get("file", "")),
         model_name=str(md.get("name", "")),
         life=_parse_life(dict(raw.get("life", {}))),
+        status_people=status_people,
     )
