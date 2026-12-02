@@ -87,21 +87,33 @@ def mock_extras(world, phase: str = "running"):
             resp.set_data(app.json.dumps(data))
         return resp
 
-    @app.post("/api/sim/start")
+    # Das echte Backend hat diese Routen inzwischen; die Attrappe ersetzt sie nur, wo sie noch fehlen.
+    _real = {(r.rule, m) for r in app.url_map.iter_rules() for m in r.methods}
+
+    def _mock(rule: str, method: str):
+        def deco(fn):
+            if (rule, method) in _real:
+                for ep in [r.endpoint for r in app.url_map.iter_rules() if r.rule == rule and method in r.methods]:
+                    app.view_functions[ep] = fn
+                return fn
+            return app.route(rule, methods=[method])(fn)
+        return deco
+
+    @_mock("/api/sim/start", "POST")
     def sim_start():
         with lock:
             st["phase"] = "running"
         world.start()
         return jsonify({"ok": True})
 
-    @app.post("/api/sim/stop")
+    @_mock("/api/sim/stop", "POST")
     def sim_stop():
         with lock:
             st["phase"] = "ending"
         world.pause()
         return jsonify({"ok": True})
 
-    @app.post("/api/machines/<mid>/approve")
+    @_mock("/api/machines/<mid>/approve", "POST")
     def approve(mid):
         body = request.get_json(silent=True) or {}
         with lock:
@@ -114,7 +126,7 @@ def mock_extras(world, phase: str = "running"):
             m.update(node=node, status="approved")
         return jsonify({"ok": True})
 
-    @app.post("/api/machines/<mid>/reject")
+    @_mock("/api/machines/<mid>/reject", "POST")
     def reject(mid):
         with lock:
             m = find(mid)
@@ -123,7 +135,7 @@ def mock_extras(world, phase: str = "running"):
             st["machines"].remove(m)
         return jsonify({"ok": True})
 
-    @app.post("/api/machines/<mid>/assign")
+    @_mock("/api/machines/<mid>/assign", "POST")
     def assign(mid):
         body = request.get_json(silent=True) or {}
         with lock:
@@ -133,7 +145,7 @@ def mock_extras(world, phase: str = "running"):
             m.update(node=body.get("node") or None, status="online" if body.get("node") else "waiting")
         return jsonify({"ok": True})
 
-    @app.post("/api/saves")
+    @_mock("/api/saves", "POST")
     def save_new():
         name = (request.get_json(silent=True) or {}).get("name", "").strip()
         if not name:
@@ -143,17 +155,17 @@ def mock_extras(world, phase: str = "running"):
                                    "created": time.time(), "kind": "manual", "size": 50_000_000})
         return jsonify({"ok": True})
 
-    @app.post("/api/saves/<sid>/load")
+    @_mock("/api/saves/<sid>/load", "POST")
     def save_load(sid):
         return jsonify({"ok": True})
 
-    @app.delete("/api/saves/<sid>")
+    @_mock("/api/saves/<sid>", "DELETE")
     def save_delete(sid):
         with lock:
             st["saves"] = [s for s in st["saves"] if s["id"] != sid]
         return jsonify({"ok": True})
 
-    @app.post("/api/warnings/<wid>/dismiss")
+    @_mock("/api/warnings/<wid>/dismiss", "POST")
     def dismiss(wid):
         with lock:
             st["warnings"] = [w for w in st["warnings"] if w["id"] != wid]

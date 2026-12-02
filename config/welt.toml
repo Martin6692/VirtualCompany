@@ -170,6 +170,20 @@ citizens = 100
 treasury = 5000000            # Stadtkasse: 50.000 €
 households_capital = 3000000  # Ersparnisse aller Haushalte: 30.000 €
 
+# --- Lebenslauf und Haushalte (alles optional, hier stehen die Vorgaben) -------
+# Raten sind Wahrscheinlichkeiten pro Jahr. Siehe docs/09-lebenslauf.md.
+[life]
+start_age_min = 0
+start_age_max = 85
+birth_chance_per_year = 0.14      # je Paar mit Frau von 18 bis 42
+partner_chance_per_year = 0.18    # je Single
+separation_chance_per_year = 0.02
+mortality_base = 0.0000855        # Alterssterblichkeit q(a) = base * exp(growth * a)
+mortality_growth = 0.082
+illness_per_year = 0.3
+move_chance_per_year = 0.03       # je Haushalt, nur in Städte mit laufendem Stadt-PC
+retirement_age = 67
+
 # --- Ereignisse --------------------------------------------------------------
 # effect = "demand": Nachfrage-Faktor für ein Gut (oder alle, wenn good fehlt)
 # effect = "state_order": der Staat kauft eine Menge eines Guts

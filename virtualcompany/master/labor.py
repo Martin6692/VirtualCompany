@@ -149,6 +149,7 @@ class LaborMarket:
         n = 0
         with self._lock:
             for cid in ids:
+                self.applicants.pop((city, int(cid)), None)      # Gestorbene/Weggezogene bewerben sich nicht mehr
                 if self.contracts.pop((city, int(cid)), None) is not None:
                     n += 1
             self.stats["quit"] += n

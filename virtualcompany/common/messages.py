@@ -59,6 +59,8 @@ T_SAVINGS = "savings"      # {account, action: deposit|withdraw, amount}: Sparko
 T_ASSIGN = "assign"        # {machine, mac, hostname, hardware, beat, node}: Rechner meldet sich / Lebenszeichen
 T_STATE = "state"          # Knoten -> Master: {checkpoint, tick, state}: Stand zum Stichtag
 T_WIPED = "wiped"          # Rechner -> Master: {machine, ok, errors}: alles gelöscht, fährt jetzt herunter
+T_MOVE = "move"            # {from_city, to_city, amount, household, persons}: ein Haushalt zieht in eine andere Stadt
+T_WEALTH = "wealth"        # {city, parent_balance, rows}: Haushalts- und Personenkonten (Sicht der Zentralbank)
 
 # --- Nachrichtentypen Master -> Knoten ------------------------------------------
 T_TICK = "tick"
@@ -76,6 +78,7 @@ T_ASSIGNMENT = "assignment"  # Master -> Rechner: Rolle (node, role), Weltkonfig
 T_CHECKPOINT = "checkpoint"  # Master -> Knoten: {checkpoint, tick, final}: "Stichtag bei Tick N", Stand schicken
 T_RESTORE = "restore"      # Master -> Knoten: {tick, state}: diesen Stand laden (Savegame geladen, Master-Neustart)
 T_WIPE = "wipe"            # Master -> Rechner: {reason, shutdown}: alle lokalen Daten löschen und herunterfahren
+T_MIGRANT = "migrant"      # Master -> Stadt: {city, from_city, amount, household, persons}: Zuzug (Bürger-Übergabe)
 
 
 def now_iso() -> str:

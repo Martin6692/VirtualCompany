@@ -60,7 +60,7 @@ def test_status_is_reported_to_the_control_room(week):
     firm = next(f for f in snap["firms"] if f["id"] == "firma-2")
     assert firm["online"] and firm["status"]["tasks"] and firm["agents"][0] == "chef"
     city = next(c for c in snap["cities"] if c["id"] == "stadt-1")
-    assert city["status"]["stats"]["citizens"] == 100 and city["status"]["sample"]
+    assert abs(city["status"]["stats"]["citizens"] - 100) <= 5 and city["status"]["sample"]
 
 
 def test_same_seed_same_world(full):

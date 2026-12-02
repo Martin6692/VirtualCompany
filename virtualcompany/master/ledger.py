@@ -65,6 +65,19 @@ CREATE TABLE IF NOT EXISTS stock_moves (
 );
 CREATE INDEX IF NOT EXISTS idx_moves_src ON stock_moves(src, good);
 CREATE INDEX IF NOT EXISTS idx_moves_dst ON stock_moves(dst, good);
+-- Unterbuchhaltung der Haushaltskonten der Städte: Haushaltskonto und Taschengeld je Person.
+-- Die Summe aller Zeilen eines Elternkontos entspricht dessen Saldo (siehe sub_check).
+CREATE TABLE IF NOT EXISTS sub_accounts (
+    id        TEXT PRIMARY KEY,           -- <stadt>:h<N> (Haushalt) oder <stadt>:p<N> (Person)
+    parent    TEXT NOT NULL REFERENCES accounts(id),
+    kind      TEXT NOT NULL,              -- household | person
+    name      TEXT NOT NULL,
+    household TEXT NOT NULL,              -- Haushalts-ID (bei kind=household die eigene)
+    balance   INTEGER NOT NULL DEFAULT 0,
+    tick      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_sub_parent ON sub_accounts(parent);
+CREATE INDEX IF NOT EXISTS idx_sub_household ON sub_accounts(household);
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -384,6 +397,96 @@ class Ledger:
     def total_money(self) -> int:
         with self._lock:
             return int(self._conn.execute("SELECT COALESCE(SUM(balance), 0) FROM accounts").fetchone()[0])
+
+    # --- Unterkonten: Vermögen von Familien und Personen (Sicht der Zentralbank) ------
+    def sub_replace(self, parent: str, rows: list[dict[str, Any]], parent_balance: int,
+                    tick: int = 0) -> None:
+        """Den Stand der Unterkonten eines Elternkontos ersetzen.
+
+        rows: {id, kind: household|person, name, household, balance}. Die Summe muss genau
+        parent_balance sein (der Saldo, den die Stadt abgeglichen hat), sonst wird nichts gespeichert.
+        """
+        total = 0
+        for r in rows:
+            if r["kind"] not in ("household", "person"):
+                raise LedgerError(f"Unterkonto {r.get('id')}: unbekannte Art {r['kind']!r}")
+            if int(r["balance"]) < 0:
+                raise LedgerError(f"Unterkonto {r['id']} ist im Minus")
+            total += int(r["balance"])
+        if total != int(parent_balance):
+            raise LedgerError(f"Unterkonten von {parent}: Summe {total} passt nicht zum Saldo {parent_balance}")
+        with self._tx() as c:
+            self._require(c, parent)
+            c.execute("DELETE FROM sub_accounts WHERE parent = ?", (parent,))
+            c.executemany(
+                "INSERT INTO sub_accounts(id, parent, kind, name, household, balance, tick) VALUES(?,?,?,?,?,?,?)",
+                [(str(r["id"]), parent, r["kind"], str(r["name"])[:120], str(r["household"]),
+                  int(r["balance"]), tick) for r in rows])
+            c.execute("INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                      (f"sub_balance:{parent}", str(int(parent_balance))))
+
+    def sub_accounts(self, parent: str | None = None, kind: str | None = None,
+                     household: str | None = None) -> list[dict[str, Any]]:
+        q, args = "SELECT * FROM sub_accounts WHERE 1=1", []
+        for col, val in (("parent", parent), ("kind", kind), ("household", household)):
+            if val:
+                q += f" AND {col} = ?"
+                args.append(val)
+        with self._lock:
+            return [dict(r) for r in self._conn.execute(q + " ORDER BY id", args)]
+
+    def person_wealth(self, person_id: str) -> dict[str, Any]:
+        """Taschengeld einer Person plus Verweis auf ihren Haushalt."""
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM sub_accounts WHERE id = ? AND kind = 'person'",
+                                     (person_id,)).fetchone()
+        if row is None:
+            raise UnknownAccount(person_id)
+        return dict(row)
+
+    def family_wealth(self, household_id: str) -> dict[str, Any]:
+        """Vermögen einer Familie: Haushaltskonto plus Taschengeld aller Mitglieder."""
+        rows = self.sub_accounts(household=household_id)
+        hh = next((r for r in rows if r["kind"] == "household"), None)
+        if hh is None:
+            raise UnknownAccount(household_id)
+        members = [r for r in rows if r["kind"] == "person"]
+        pockets = sum(r["balance"] for r in members)
+        return {"id": household_id, "name": hh["name"], "parent": hh["parent"], "account": hh["balance"],
+                "pockets": pockets, "total": hh["balance"] + pockets, "members": members}
+
+    def wealth_overview(self, parent: str | None = None, top: int = 10) -> dict[str, Any]:
+        """Vermögen aller Familien und Personen auf einen Blick (reicher zuerst)."""
+        rows = self.sub_accounts(parent=parent)
+        fam: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            f = fam.setdefault(r["household"], {"id": r["household"], "name": "", "total": 0, "members": 0})
+            f["total"] += r["balance"]
+            if r["kind"] == "household":
+                f["name"] = r["name"]
+            else:
+                f["members"] += 1
+        persons = [r for r in rows if r["kind"] == "person"]
+        top = max(1, min(int(top), 200))
+        return {
+            "parent": parent, "households": len(fam), "persons": len(persons),
+            "total": sum(r["balance"] for r in rows),
+            "in_household_accounts": sum(r["balance"] for r in rows if r["kind"] == "household"),
+            "in_pockets": sum(r["balance"] for r in persons),
+            "richest_families": sorted(fam.values(), key=lambda f: -f["total"])[:top],
+            "richest_persons": sorted(persons, key=lambda r: -r["balance"])[:top],
+        }
+
+    def sub_check(self) -> list[str]:
+        """Prüft, dass die Unterkonten jedes Elternkontos zu dem gemeldeten Saldo passen."""
+        problems: list[str] = []
+        with self._lock:
+            rows = self._conn.execute("SELECT parent, SUM(balance) AS s FROM sub_accounts GROUP BY parent").fetchall()
+        for r in rows:
+            meta = self.get_meta(f"sub_balance:{r['parent']}")
+            if meta is None or int(meta) != r["s"]:
+                problems.append(f"Unterkonten von {r['parent']}: Summe {r['s']} passt nicht zu {meta}")
+        return problems
 
     def check_invariants(self) -> list[str]:
         """Prüft die Grundregeln. Leere Liste = alles in Ordnung."""
