@@ -104,15 +104,31 @@ def test_memory_roundtrip(tmp_path):
     assert FirmMemory(path).goals == []         # kaputte Datei: leer starten, nicht abstürzen
 
 
-def test_rules_invest_on_credit_when_cash_is_short_but_payback_is_good(config):
-    cheap = ctx(config, utilization=0.95, sell_through={"brot": 1.0}, applicants=30, wage=160, balance=600_000)
-    r = RuleStrategist(config).review(cheap)
+def test_rules_invest_on_credit_when_the_cash_should_stay_liquid_and_payback_is_good(config):
+    from dataclasses import replace
+    cfg = replace(config, investment_cost_per_labor=150_000)
+    base = dict(utilization=0.95, sell_through={"brot": 1.0}, applicants=30, wage=160)
+    r = RuleStrategist(cfg).review(ctx(cfg, balance=2_000_000, **base))      # 1.500 € auf 20.000 €: auf Kredit
     inv = [i for i in r.ideas if i["kind"] == "investment"]
     assert inv and inv[0].get("credit") is True
+    rich = RuleStrategist(cfg).review(ctx(cfg, balance=50_000_000, **base))  # reichlich Geld: bar
+    inv = [i for i in rich.ideas if i["kind"] == "investment"]
+    assert inv and not inv[0].get("credit")
+
+
+def test_rules_see_demand_pressure_from_thin_stock(config):
+    from dataclasses import replace
+    cfg = replace(config, investment_cost_per_labor=150_000)
+    base = dict(utilization=0.9, sell_through={"brot": 0.2}, applicants=30, wage=160, balance=2_000_000,
+                sales_rate={"brot": 10.0})
+    full = RuleStrategist(cfg).review(ctx(cfg, holdings={"brot": 500}, **base))
+    thin = RuleStrategist(cfg).review(ctx(cfg, holdings={"brot": 20}, **base))
+    assert not any(i["kind"] == "investment" for i in full.ideas)
+    assert any(i["kind"] == "investment" for i in thin.ideas)
 
 
 def test_rules_do_not_borrow_without_staff_or_with_too_much_debt(config):
-    base = dict(utilization=0.95, sell_through={"brot": 1.0}, wage=160, balance=600_000)
+    base = dict(utilization=0.95, sell_through={"brot": 1.0}, wage=160, balance=2_000_000)
     no_staff = RuleStrategist(config).review(ctx(config, applicants=0, **base))
     assert not any(i["kind"] == "investment" for i in no_staff.ideas)
     indebted = RuleStrategist(config).review(ctx(config, applicants=30, debt=5_000_000, **base))

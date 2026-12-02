@@ -29,6 +29,9 @@ BIAS_RANGE = (0.8, 1.25)
 INVEST_PAYBACK_DAYS = 100    # Erweiterung lohnt, wenn sie sich in so vielen Tagen aus dem Mehrertrag bezahlt macht
 INVEST_DEBT_SHARE = 1.5      # Schulden einschließlich der neuen Investition höchstens so viel mal Kontostand
 INVEST_MIN_UTILIZATION = 0.75
+INVEST_CASH_SHARE = 0.05         # Investitionen bis zu diesem Anteil des Kontostands zahlt der Chef bar, größere auf Kredit
+INVEST_THIN_STOCK_TICKS = 12     # weniger Lager als so viele Ticks Absatz gilt als Nachfragedruck
+INVEST_MAX_LOSS_SHARE = 0.005    # Tagesverlust bis zu diesem Anteil des Kontostands gilt noch als gesund
 
 
 @dataclass
@@ -153,18 +156,25 @@ class RuleStrategist:
         # Ausbau: Kapazität ausgelastet, Ware verkauft sich, Personal ist da, die Rendite stimmt. Reicht das Geld
         # nicht, finanziert der Chef über einen Kredit (credit=True), wenn die Erweiterung sich schnell bezahlt.
         sold_out = [g for g, s in ctx.sell_through.items() if s >= 0.9]
+        # Nachfragedruck: das Lager ist leer gekauft (weniger als ein halber Tag Absatz) oder es ist ausverkauft
+        thin = [g for g, rate in ctx.sales_rate.items()
+                if rate > 0 and ctx.holdings.get(g, 0) < rate * INVEST_THIN_STOCK_TICKS]
         wpl = max(1, self.config.workers_per_labor)
-        if (ctx.utilization >= INVEST_MIN_UTILIZATION and sold_out and ctx.profit_day >= 0
+        if (ctx.utilization >= INVEST_MIN_UTILIZATION and (sold_out or thin)
+                and ctx.profit_day >= -ctx.balance * INVEST_MAX_LOSS_SHARE
                 and ctx.applicants >= wpl and self.payback_days(ctx) <= INVEST_PAYBACK_DAYS):
-            cost = self.config.investment_cost_per_labor
             labor = max(1, min(2, ctx.applicants // (2 * wpl)))
-            if cost * labor <= ctx.balance * IDEA_BUDGET_SHARE:
+            total = self.config.investment_cost_per_labor * labor
+            if total <= ctx.balance * INVEST_CASH_SHARE:
                 ideas.append({"kind": "investment", "labor": labor, "title": f"Kapazität erweitern (+{labor} Arbeit)",
-                              "reason": "ausgelastet, die Ware verkauft sich, Bewerber sind da"})
-            elif ctx.debt + cost <= ctx.balance * INVEST_DEBT_SHARE:
-                ideas.append({"kind": "investment", "labor": 1, "credit": True,
-                              "title": "Kapazität erweitern (+1 Arbeit, auf Kredit)",
-                              "reason": f"Rendite: Amortisation in {self.payback_days(ctx):.0f} Tagen"})
+                              "reason": "ausgelastet, Nachfrage da, Bewerber warten (aus der Kasse)"})
+            elif ctx.debt + total <= ctx.balance * INVEST_DEBT_SHARE:
+                ideas.append({"kind": "investment", "labor": labor, "credit": True,
+                              "title": f"Kapazität erweitern (+{labor} Arbeit, auf Kredit)",
+                              "reason": f"Kasse bleibt flüssig, Amortisation in {self.payback_days(ctx):.0f} Tagen"})
+            elif total <= ctx.balance * IDEA_BUDGET_SHARE:
+                ideas.append({"kind": "investment", "labor": labor, "title": f"Kapazität erweitern (+{labor} Arbeit)",
+                              "reason": "ausgelastet, Nachfrage da (Kredit nicht möglich)"})
 
         # Ein Rezept, das mehr Arbeit pro Durchlauf braucht als die Firma pro Tick hat, läuft nie
         for rid in ctx.allowed:
@@ -180,7 +190,7 @@ class RuleStrategist:
         goals = ["Gewinn pro Tag steigern"]
         if ctx.profit_day < 0:
             goals = ["Verluste stoppen", "Kosten senken"]
-        elif sold_out:
+        elif sold_out or thin:
             goals = ["Nachfrage bedienen", "Kapazität prüfen"]
         note = (f"Tag {ctx.tick // 24 + 1}: Gewinn {ctx.profit_day / 100:+.2f} €, "
                 f"Auslastung {ctx.utilization:.0%}, Kontostand {ctx.balance / 100:.2f} €")
