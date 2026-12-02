@@ -52,6 +52,12 @@ else
 fi
 apt-get install -y -q python3 python3-venv rsync "$KV_PKG"
 
+# Die Software braucht Python >= 3.11 (tomllib). Ubuntu 22.04 hat nur 3.10: dort Ubuntu 24.04 oder neuer nehmen.
+if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'; then
+    echo "FEHLER: $(python3 --version) ist zu alt, nötig ist Python >= 3.11 (Ubuntu 24.04 oder neuer)" >&2
+    exit 1
+fi
+
 echo "==> Benutzer und Ordner"
 id -u "$SERVICE_USER" >/dev/null 2>&1 || \
     useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
@@ -67,6 +73,13 @@ echo "==> Python-Umgebung"
 [[ -x "$APP_DIR/.venv/bin/python" ]] || python3 -m venv "$APP_DIR/.venv"
 if [[ -d "$REPO_DIR/wheelhouse" ]]; then
     echo "    Offline-Paketlager gefunden (wheelhouse): kein Internet nötig"
+    WH_PY="$(cat "$REPO_DIR/wheelhouse/PYTHON_VERSION" 2>/dev/null || true)"
+    MY_PY="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+    if [[ -n "$WH_PY" && "$WH_PY" != "$MY_PY" ]]; then
+        echo "FEHLER: wheelhouse wurde mit Python $WH_PY gebaut, dieser Rechner hat $MY_PY." >&2
+        echo "        make-wheelhouse.sh mit derselben Python-Version neu ausführen (siehe docs/16-installation.md)." >&2
+        exit 1
+    fi
     "$APP_DIR/.venv/bin/pip" install -q --no-index --find-links "$REPO_DIR/wheelhouse" -r "$APP_DIR/requirements.txt"
 else
     "$APP_DIR/.venv/bin/pip" install -q --upgrade pip
@@ -102,7 +115,7 @@ PASS="$(grep '^VC_REDIS_PASSWORD=' "$ETC_DIR/env" | cut -d= -f2)"
 sed -i '/^# BEGIN virtualcompany/,/^# END virtualcompany/d' "$KV_CONF"
 cat >> "$KV_CONF" <<EOF
 # BEGIN virtualcompany (verwaltet von deploy/master/install.sh)
-bind 0.0.0.0 ::
+bind 0.0.0.0
 protected-mode yes
 requirepass ${PASS}
 # END virtualcompany
@@ -117,6 +130,34 @@ sed "s/@KV_SVC@/${KV_SVC}/" "$REPO_DIR/deploy/master/virtualcompany-master.servi
 systemctl enable "$SERVICE" >/dev/null
 restart_service "$SERVICE"
 
+# Firewall nur fürs LAN (optional): VC_LAN_CIDRS="192.168.67.0/24,192.168.1.0/24" sudo -E bash deploy/master/install.sh
+# Erlaubt SSH (22), Leitstelle (8080) und Redis (6379) nur aus diesen Netzen; alles andere eingehend wird verworfen.
+# Das Netz, aus dem du gerade per SSH arbeitest, MUSS in der Liste stehen, sonst sperrst du dich aus.
+if [[ -n "${VC_LAN_CIDRS:-}" && $IN_CHROOT -eq 0 ]]; then
+    echo "==> Firewall (ufw): nur $VC_LAN_CIDRS"
+    apt-get install -y -q ufw
+    ufw --force reset >/dev/null
+    ufw default deny incoming >/dev/null
+    ufw default allow outgoing >/dev/null
+    IFS=',' read -ra LANS <<< "$VC_LAN_CIDRS"
+    for net in "${LANS[@]}"; do
+        net="${net// /}"
+        for port in 22 8080 6379 2049 111; do
+            ufw allow from "$net" to any port "$port" proto tcp >/dev/null
+        done
+        ufw allow from "$net" to any port 111 proto udp >/dev/null
+        ufw allow from "$net" to any port 2049 proto udp >/dev/null
+    done
+    # PXE-Boot der Clients (LTSP): DHCP-Anfragen kommen von 0.0.0.0, deshalb nicht an eine Quelladresse gebunden.
+    # dnsmasq lauscht nur auf der Client-Netzwerkkarte, das Heimnetz bekommt davon nichts mit.
+    ufw allow 67/udp >/dev/null
+    ufw allow 69/udp >/dev/null
+    ufw --force enable >/dev/null
+    ufw status | sed 's/^/    /'
+else
+    echo "==> Firewall nicht verändert (zum Einrichten: VC_LAN_CIDRS=\"192.168.67.0/24\" setzen, siehe docs/16-installation.md)"
+fi
+
 if [[ $IN_CHROOT -eq 1 ]]; then
     echo
     echo "Fertig (chroot). Die Dienste starten beim nächsten Hochfahren automatisch."
@@ -129,6 +170,11 @@ if systemctl is-active --quiet "$SERVICE"; then
     echo
     echo "Fertig. Dashboard: http://${IP:-localhost}:8080/"
     echo "Log ansehen:      journalctl -u $SERVICE -f"
+    echo
+    echo "==> Vorabprüfung (scripts/preflight.py)"
+    set -a; . "$ETC_DIR/env"; set +a
+    "$APP_DIR/.venv/bin/python" "$APP_DIR/scripts/preflight.py" --config "$ETC_DIR/welt.toml" || \
+        echo "Hinweis: Die Vorabprüfung meldet Fehler (siehe oben); Warnungen zum Modell sind vor dem Kopieren der Modelldatei normal." >&2
 else
     echo "Dienst läuft nicht. Fehler ansehen mit: journalctl -u $SERVICE -n 50" >&2
     exit 1
