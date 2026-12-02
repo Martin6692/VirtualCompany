@@ -17,6 +17,7 @@ import logging
 from typing import Any
 
 from virtualcompany.city.engine import Batch, CityEngine
+from virtualcompany.city.social import SocialEngine
 from virtualcompany.common import messages as m
 from virtualcompany.common.config import CityConfig, Config
 from virtualcompany.master.broker import Broker
@@ -35,6 +36,8 @@ class CityState:
         self.batches: dict[int, tuple[int, Batch]] = {}   # Order-ID -> (Tick, Batch)
         self.last_status: dict[str, Any] = {}
         self.labor_active = False      # der Master führt Arbeitsverträge für diese Stadt
+        self.social = SocialEngine(city.id, city.name, llm=None)
+        self.firm_ctx: dict[str, Any] = {}   # Firmen laut Lohnabrechnung: Name, Durchschnittslohn
 
 
 class CityNode(NodeBase):
@@ -44,6 +47,8 @@ class CityNode(NodeBase):
         super().__init__(broker, node_id, config, llm=llm)
         self.cities = {c.id: CityState(c, CityEngine(c, config, seed)) for c in config.cities
                        if c.node == node_id}
+        for st in self.cities.values():
+            st.social.llm = llm
         if not self.cities:
             raise ValueError(f"In der Konfiguration gibt es keine Stadt für den Knoten '{node_id}'")
 
@@ -53,12 +58,42 @@ class CityNode(NodeBase):
             return
         for st in self.cities.values():
             st.engine.tick_needs(self.sim_time)
+            self._social_step(st)
             for oid in [o for o, (t, _) in st.batches.items() if self.tick - t > BATCH_KEEP_TICKS]:
                 del st.batches[oid]
+
+    # --- Gespräche untereinander (city/social.py) ----------------------------------
+    def _social_ctx(self, st: CityState) -> dict[str, Any]:
+        prices = {g.id: {"name": g.name, "last": self.prices[g.id], "ref": g.base_price}
+                  for g in self.config.goods.values() if self.prices.get(g.id) and g.base_price}
+        return {"firms": st.firm_ctx, "prices": prices}
+
+    def _social_step(self, st: CityState) -> None:
+        try:
+            st.social.step(self.tick, self.sim_time, st.engine.citizens, self._social_ctx(st))
+            items = st.social.take_outbox()
+            if items:
+                self.send(m.T_GOSSIP, {"from_city": st.city.id, "items": items})
+        except Exception:                      # Geplauder darf die Stadt nie anhalten
+            log.exception("Gespräche in %s fehlgeschlagen", st.city.id)
+
+    def on_gossip(self, data: dict[str, Any]) -> None:
+        st = self.cities.get(str(data.get("to_city", "")))
+        if st is not None and not self.paused:
+            st.social.receive_gossip(list(data.get("items", [])), st.engine.citizens, self.tick, self.sim_time)
+
+    def social_state(self) -> dict[str, Any]:
+        return {cid: st.social.to_state() for cid, st in self.cities.items()}
+
+    def restore_social(self, state: dict[str, Any]) -> None:
+        for cid, d in state.items():
+            if cid in self.cities:
+                self.cities[cid].social.from_state(d)
 
     def on_reset(self) -> None:
         for cid, st in list(self.cities.items()):
             self.cities[cid] = CityState(st.city, CityEngine(st.city, self.config))
+            self.cities[cid].social.llm = self.llm
         self.log("Stadt zurückgesetzt")
 
     # --- Gespräche ---------------------------------------------------------------
@@ -69,7 +104,12 @@ class CityNode(NodeBase):
             return None
         st = self.cities.get(parts[1])
         c = st.engine.by_id(int(parts[2])) if st else None
-        return st.engine.persona(c, self.sim_time, st.city.name) if c else None
+        if not c:
+            return None
+        p = st.engine.persona(c, self.sim_time, st.city.name)
+        p.facts += st.social.talk_facts(c.id)
+        p.topics["gespraech"] = st.social.talk_summary(c.id)
+        return p
 
     # --- Lohnabrechnung des Masters --------------------------------------------
     def on_payroll(self, data: dict[str, Any]) -> None:
@@ -81,6 +121,11 @@ class CityNode(NodeBase):
         e.set_employment({int(k): v for k, v in data["employed"].items()},
                          {int(k): v for k, v in data.get("wages", {}).items()})
         e.credit_payroll({int(k): v for k, v in data["paid"].items()})
+        wages: dict[str, list[int]] = {}
+        for cid, firm in data["employed"].items():
+            wages.setdefault(firm, []).append(int(data.get("wages", {}).get(cid, 0)))
+        st.firm_ctx = {f: {"name": e.firm_name(f), "boss": f"der Chef von {e.firm_name(f)}",
+                           "wage": sum(w) / len(w) if w else 0, "hiring": True} for f, w in wages.items()}
 
     # --- Kontenmeldung: die eigentliche Arbeit ---------------------------------
     def on_accounts(self, accounts: dict[str, dict[str, Any]]) -> None:
@@ -135,6 +180,12 @@ class CityNode(NodeBase):
 
         # 2b. Arbeitslose bewerben sich
         people = e.applicants()
+        by_id = {c.id: c for c in e.citizens}
+        for pr in people:                      # Jobtipps aus Gesprächen: gezielt und etwas genügsamer bewerben
+            hint = st.social.application_hint(by_id[pr["id"]])
+            if hint:
+                pr["prefer"] = hint["prefer"]
+                pr["min_wage"] = max(1, int(pr["min_wage"] * hint["wage_factor"]))
         if people:
             self.send(m.T_APPLY, {"city": city.id, "people": people})
 
@@ -189,6 +240,12 @@ class CityNode(NodeBase):
                      f"{stats['mood']:.0f}/100, Haushaltskasse {eur(hh['balance'])}, "
                      f"{sum(stats['consumed_today'].values())} Einheiten verbraucht")
             quitters = e.quit_some() if st.labor_active else []
+            if st.labor_active:
+                swayed = st.social.job_changers(e.employed(), self._social_ctx(st))
+                for c in e.citizens:
+                    if c.id in swayed:
+                        c.employed, c.employer, c.wage = False, "", 0
+                quitters += [i for i in swayed if i not in quitters]
             if quitters:
                 self.send(m.T_QUIT, {"city": city.id, "ids": quitters})
             e.day_reset(labor_market=st.labor_active)
@@ -202,5 +259,5 @@ class CityNode(NodeBase):
                       f"Bedürfnisse Ø: {needs}",
                       f"Ø Geld {eur(stats['cash_avg'])}"],
             "citizens": stats["citizens"], "stats": stats, "sample": e.sample(5), "city": city.id,
-            "people": e.cast(self.sim_time, city.name),
+            "people": e.cast(self.sim_time, city.name), "social": dict(st.social.stats),
         }

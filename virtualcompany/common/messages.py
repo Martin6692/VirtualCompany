@@ -53,6 +53,7 @@ T_JOBS = "jobs"            # {account, slots, wage}: Firma schreibt Stellen aus 
 T_APPLY = "apply"          # {city, people: [{id, min_wage, skill}]}: arbeitslose Bürger bewerben sich
 T_QUIT = "quit"            # {city, ids}: Bürger kündigen
 T_ANSWER = "answer"        # {ask_id, agent, text, activity}: Antwort einer Person auf eine Frage
+T_GOSSIP = "gossip"        # {from_city, items: [{rumor, from_name}], to_city?}: Gerüchte in andere Städte (Master leitet weiter)
 T_ASSIGN = "assign"        # {machine, hostname}: Rechner fragt, welche Rolle er in der Welt bekommt
 
 # --- Nachrichtentypen Master -> Knoten ------------------------------------------

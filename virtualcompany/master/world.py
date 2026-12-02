@@ -499,6 +499,9 @@ class World:
                 raise PermissionError(f"Knoten {node.id} darf nicht für {city} sprechen")
             self.labor.quit(city, [int(i) for i in data.get("ids", [])])
             return None
+        if typ == m.T_GOSSIP:
+            self._forward_gossip(node, data)
+            return None
         if typ == m.T_IDEA:
             acc = self._own(node, data["account"])
             res = self.ideas.review(acc, data, tick)
@@ -508,6 +511,19 @@ class World:
             return {"ok": res.accepted, "accepted": res.accepted, "reason": res.reason,
                     "cost": res.cost, "effect": res.effect}
         return {"ok": False, "error": f"unbekannter Nachrichtentyp: {typ}"}
+
+    def _forward_gossip(self, node: NodeInfo, data: dict[str, Any]) -> None:
+        """Gerüchte einer Stadt an die anderen Städte weiterreichen (je Knoten eine Nachricht)."""
+        src = str(data.get("from_city", ""))
+        if self.owners.get(src) != node.id:
+            raise PermissionError(f"Knoten {node.id} darf nicht für {src} sprechen")
+        items = list(data.get("items", []))[:20]
+        if not items:
+            return
+        for c in self.config.cities:
+            if c.id != src and c.id in (data.get("to_city") or [c.id]):
+                self.broker.publish(m.ch_reply(c.node), m.make_message(
+                    m.T_GOSSIP, "master", {"to_city": c.id, "from_city": src, "items": items}, self.tick))
 
     # --- Steuerung vom Dashboard -----------------------------------------------
     def control_node(self, node_id: str, command: str, agent: str | None = None) -> None:

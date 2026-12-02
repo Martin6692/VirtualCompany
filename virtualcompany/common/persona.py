@@ -45,6 +45,8 @@ KEYWORDS: dict[str, tuple[str, ...]] = {
     "stimmung": ("wie geht", "stimmung", "zufrieden", "glücklich", "gut gehts", "gut geht"),
     "preis": ("preis", "teuer", "billig", "kosten", "markt"),
     "ziel": ("ziel", "plan", "strategie", "idee", "zukunft", "vorhaben", "wünsch"),
+    "gespraech": ("gespräch", "gesprochen", "geredet", "unterhal", "erzähl", "gerücht", "klatsch", "neuigkeit",
+                  "getratscht", "geplaudert"),
     "lager": ("lager", "vorrat", "bestand", "produz", "herstell"),
 }
 
