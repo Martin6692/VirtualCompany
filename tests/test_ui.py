@@ -25,7 +25,8 @@ def test_pages_load_and_reference_existing_static_files(world):
 
 def test_dashboard_has_all_tabs(world):
     html = create_app(world).test_client().get("/").get_data(as_text=True)
-    for tab in ("uebersicht", "rechner", "firmen", "markt", "arbeit", "ereignisse", "spielstaende", "warnungen", "logs"):
+    for tab in ("uebersicht", "rechner", "firmen", "markt", "arbeit", "vermoegen", "katalog", "gericht", "bank", "ereignisse", "zentral",
+                "spielstaende", "warnungen", "logs"):
         assert f'id="panel-{tab}"' in html and f'data-tab="{tab}"' in html
 
 
@@ -56,13 +57,30 @@ def test_history_is_bounded(world):
     assert world.history.series(world.config.firms[0].id)["ticks"] == [4, 5, 6]
 
 
-def test_mock_server_builds(world):
-    """Die Attrappe für die noch fehlenden Backend-Felder liefert die vereinbarte Form."""
+def test_demo_server_uses_real_routes(world):
+    """Die Beispielwelt ist der echte Master: gleiche Routen, Rechner und Spielstände kommen aus dem echten Backend."""
     sys.path.insert(0, str(ROOT / "tests"))
-    from ui_mock_server import mock_extras
-    client = mock_extras(world, "lobby").test_client()
+    from ui_mock_server import seed_demo
+    seed_demo(world, "lobby")
+    client = create_app(world).test_client()
     s = client.get("/api/state").get_json()
     assert s["phase"] == "lobby"
-    assert {"machine", "hardware", "status", "node"} <= set(s["machines"][0])
-    assert {"last_tick", "interval_minutes", "pending"} <= set(s["checkpoint"])
-    assert client.post("/api/warnings/w1/dismiss").get_json()["ok"]
+    assert {"machine", "hardware", "status", "node", "rejected"} <= set(s["machines"][0])
+    assert any(m["status"] == "waiting" for m in s["machines"])
+    assert isinstance(s["checkpoint"]["pending"], list)
+    assert s["think"]["minutes_per_world_hour"] > 0
+    assert isinstance(client.get("/api/saves").get_json(), list)
+    wid = s["warnings"][0]["id"]
+    assert client.post(f"/api/warnings/{wid}/dismiss").get_json()["ok"]
+
+
+def test_read_apis_for_new_areas(world):
+    client = create_app(world).test_client()
+    cat = client.get("/api/catalog?q=brot&limit=5").get_json()
+    assert cat["enabled"] and cat["items"] and cat["total"] >= len(cat["items"])
+    assert all("active" in x for x in cat["items"])
+    assert isinstance(client.get("/api/patents").get_json(), list)
+    ins = client.get("/api/insolvency").get_json()
+    assert {"vacant", "distress", "cases"} <= set(ins)
+    w = client.get("/api/wealth?top=3").get_json()
+    assert "richest_families" in w and len(w["richest_families"]) <= 3
