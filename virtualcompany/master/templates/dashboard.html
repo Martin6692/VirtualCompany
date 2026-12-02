@@ -34,6 +34,7 @@
     <button class="tab" role="tab" id="tab-markt" aria-controls="panel-markt" data-tab="markt">Markt</button>
     <button class="tab" role="tab" id="tab-arbeit" aria-controls="panel-arbeit" data-tab="arbeit">Arbeitsmarkt</button>
     <button class="tab" role="tab" id="tab-ereignisse" aria-controls="panel-ereignisse" data-tab="ereignisse">Ereignisse</button>
+    <button class="tab" role="tab" id="tab-zentral" aria-controls="panel-zentral" data-tab="zentral">Zentralfirmen</button>
     <button class="tab" role="tab" id="tab-spielstaende" aria-controls="panel-spielstaende" data-tab="spielstaende">Spielstände</button>
     <button class="tab" role="tab" id="tab-warnungen" aria-controls="panel-warnungen" data-tab="warnungen">Warnungen <span class="n" id="n-warnungen" hidden></span></button>
     <button class="tab" role="tab" id="tab-logs" aria-controls="panel-logs" data-tab="logs">Logs</button>
@@ -140,6 +141,11 @@
         <h2 id="h-labor">Firmen als Arbeitgeber</h2>
         <div class="table-wrap" id="labor-table"></div>
       </section>
+    </div>
+
+    <!-- Zentralfirmen -->
+    <div class="panel" role="tabpanel" id="panel-zentral" aria-labelledby="tab-zentral" tabindex="-1" hidden>
+      <section class="card"><h2>Zentralfirmen</h2><div id="central"></div></section>
     </div>
 
     <!-- Ereignisse -->

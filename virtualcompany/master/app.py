@@ -106,6 +106,13 @@ def create_app(world: World) -> Flask:
             return fail(f"unbekannte Aktion: {action}", 404)
         return ok(tick=world.tick, running=world.running)
 
+    @app.get("/api/central")
+    def central():
+        """Zentralfirmen (Konten, Gebühren, Chef-Meldungen) und Ereignis-Takt."""
+        if world.central is None:
+            return jsonify({"enabled": False, "firms": [], "log": []})
+        return jsonify(world.central.snapshot(world.tick))
+
     @app.post("/api/events")
     def trigger_event():
         body = request.get_json(silent=True) or {}

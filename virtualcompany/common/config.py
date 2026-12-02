@@ -113,6 +113,8 @@ class Config:
     workers_per_labor: int = 3         # Beschäftigte je Arbeitseinheit pro Tick (Schichtbetrieb: 8 von 24 Stunden)
     raw_text: str = ""                  # Originaltext der Konfiguration (der Master gibt ihn an Clients weiter)
     profit_tax: float = 0.3            # Anteil des Überschusses über dem Startkapital, der täglich an die Städte geht
+    central_enabled: bool = True       # Zentralfirmen und Ereignis-Engine ([central] enabled)
+    central_event_minutes: float = 40.0  # echte Minuten zwischen zwei Zufallsereignissen ([central] event_minutes)
 
 
 def _req(table: dict, key: str, ctx: str) -> Any:
@@ -280,4 +282,6 @@ def parse_config(raw: dict, source: Path | None = None) -> Config:
         unemployment_benefit=benefit,
         profit_tax=profit_tax,
         workers_per_labor=max(1, int(w.get("workers_per_labor", 3))),
+        central_enabled=bool(raw.get("central", {}).get("enabled", True)),
+        central_event_minutes=float(raw.get("central", {}).get("event_minutes", 40.0)),
     )

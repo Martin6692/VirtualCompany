@@ -82,6 +82,7 @@ class World:
         self.running = False
         self.ticks_per_second = config.ticks_per_second
         self.invariant_problems: list[str] = []
+        self.central = None                    # Zentralfirmen (bootstrap hängt sie ein)
         self.history = History()               # Verlauf für die Diagramme der Kiosk-Ansichten
 
         self.owners: dict[str, str] = {}       # Konto -> Knoten
@@ -164,6 +165,8 @@ class World:
             self.logs.add("master", f"Ereignis beendet: {ev.title}", tick=tick)
             self.broker.publish(m.CH_EVENT, m.make_message(
                 m.T_EVENT, "master", {"action": "ended", "event": ev.to_dict()}, tick))
+        if self.central is not None:
+            self.central.step(tick)               # Zentralfirmen: Tagesgebühren, Ereignis-Takt
         self._notify_clearing(result, tick)
         self._notify_payroll(payroll, tick)
         self.broker.publish(m.CH_TICK, m.make_message(m.T_TICK, "master", tick_data, tick))
@@ -182,6 +185,7 @@ class World:
                        for g in market},
             "events": [e.to_dict() for e in self.events.active(tick)],
             "demand_factors": self.events.demand_factors(tick, list(self.config.goods)),
+            "mood": self.events.mood(tick),
         }
 
     def _notify_clearing(self, result: ClearingResult, tick: int) -> None:
