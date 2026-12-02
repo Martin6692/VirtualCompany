@@ -116,6 +116,19 @@ def test_rules_invest_on_credit_when_the_cash_should_stay_liquid_and_payback_is_
     assert inv and not inv[0].get("credit")
 
 
+def test_rules_do_not_expand_while_positions_are_unfilled_or_loss_making(config):
+    from dataclasses import replace
+    cfg = replace(config, investment_cost_per_labor=150_000)
+    base = dict(utilization=0.95, sell_through={"brot": 1.0}, applicants=30, wage=160, balance=2_000_000, capacity=6)
+    wpl = cfg.workers_per_labor
+    ok = RuleStrategist(cfg).review(ctx(cfg, slots=6 * wpl, employees=6 * wpl, **base))
+    assert any(i["kind"] == "investment" for i in ok.ideas)
+    unstaffed = RuleStrategist(cfg).review(ctx(cfg, slots=6 * wpl, employees=2 * wpl, **base))
+    assert not any(i["kind"] == "investment" for i in unstaffed.ideas)
+    loss = RuleStrategist(cfg).review(ctx(cfg, slots=6 * wpl, employees=6 * wpl, profit_day=-1, **base))
+    assert not any(i["kind"] == "investment" for i in loss.ideas)
+
+
 def test_rules_see_demand_pressure_from_thin_stock(config):
     from dataclasses import replace
     cfg = replace(config, investment_cost_per_labor=150_000)

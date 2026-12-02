@@ -31,7 +31,7 @@ INVEST_DEBT_SHARE = 1.5      # Schulden einschließlich der neuen Investition h�
 INVEST_MIN_UTILIZATION = 0.75
 INVEST_CASH_SHARE = 0.05         # Investitionen bis zu diesem Anteil des Kontostands zahlt der Chef bar, größere auf Kredit
 INVEST_THIN_STOCK_TICKS = 12     # weniger Lager als so viele Ticks Absatz gilt als Nachfragedruck
-INVEST_MAX_LOSS_SHARE = 0.005    # Tagesverlust bis zu diesem Anteil des Kontostands gilt noch als gesund
+INVEST_STAFFED_SHARE = 0.85      # so viel der ausgeschriebenen Stellen muss besetzt sein, bevor die Anlage wächst
 
 
 @dataclass
@@ -126,6 +126,14 @@ class RuleStrategist:
             return float("inf")
         return self.config.investment_cost_per_labor / (margin * 24)
 
+    def _facility_is_binding(self, ctx: FirmContext) -> bool:
+        """Mehr Anlagen helfen nur, wenn die Firma schon die ganze Anlage besetzt hat (Stellen = Kapazität und
+        fast alle besetzt). Fehlt es an Personal, bringt zusätzliche Kapazität nichts."""
+        wpl = max(1, self.config.workers_per_labor)
+        if ctx.slots <= 0:
+            return True                      # Firma ohne Arbeitsmarkt (Demo): keine Belegschaftsgrenze
+        return ctx.slots >= ctx.capacity * wpl and ctx.employees >= INVEST_STAFFED_SHARE * ctx.slots
+
     def review(self, ctx: FirmContext) -> Review:
         ideas: list[dict[str, Any]] = []
         bias: dict[str, float] = {}
@@ -161,7 +169,7 @@ class RuleStrategist:
                 if rate > 0 and ctx.holdings.get(g, 0) < rate * INVEST_THIN_STOCK_TICKS]
         wpl = max(1, self.config.workers_per_labor)
         if (ctx.utilization >= INVEST_MIN_UTILIZATION and (sold_out or thin)
-                and ctx.profit_day >= -ctx.balance * INVEST_MAX_LOSS_SHARE
+                and ctx.profit_day >= 0 and self._facility_is_binding(ctx)
                 and ctx.applicants >= wpl and self.payback_days(ctx) <= INVEST_PAYBACK_DAYS):
             labor = max(1, min(2, ctx.applicants // (2 * wpl)))
             total = self.config.investment_cost_per_labor * labor

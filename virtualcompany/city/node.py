@@ -28,7 +28,8 @@ from virtualcompany.nodes.base import NodeBase, eur
 log = logging.getLogger(__name__)
 BATCH_KEEP_TICKS = 4
 FOUND_CHANCE = 0.25       # Chance je Stadt und Prüfung (alle 24 Ticks), dass ein Bürger eine Firma gründen will
-FOUND_MIN_SAVINGS = 0.2   # Anteil des Startkapitals, den der Gründer mindestens selbst mitbringt
+FOUND_MIN_SAVINGS = 0.1   # Anteil des Startkapitals, den der Gründer mindestens selbst mitbringt
+FOUND_SAMPLE = 20         # so viele zufällige Bürger werden angeschaut; der mit dem meisten Bargeld gründet
 
 
 class CityState:
@@ -133,7 +134,7 @@ class CityNode(NodeBase):
             e = st.engine
             if e.rng.random() > FOUND_CHANCE or not e.citizens:
                 continue
-            founder = max(e.rng.sample(e.citizens, min(8, len(e.citizens))), key=lambda c: c.cash)
+            founder = max(e.rng.sample(e.citizens, min(FOUND_SAMPLE, len(e.citizens))), key=lambda c: c.cash)
             if self.found_firm_for(st, founder):
                 return
 
