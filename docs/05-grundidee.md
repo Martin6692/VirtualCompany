@@ -41,6 +41,10 @@ Keine Wasser-/Müllversorgung, dafür **Ereignisse**: etwa **alle 40 Minuten** p
 
 ### Daten und Speicher
 - **Gedächtnis, Lebenslauf und Konten liegen dauerhaft auf dem Master (Datenbank).** Clients arbeiten mit einer Kopie im Arbeitsspeicher und schreiben zurück; ein Client-Neustart verliert nichts.
+- **Identität eines Clients:** die **MAC-Adresse** der Netzwerkkarte (diskless Clients teilen sich sonst dieselbe Systemkennung). Der Master merkt sich Rechner dauerhaft samt Hardware.
+- **Zuteilung nur nach Freigabe in der Leitstelle:** Neue Rechner erscheinen als *wartend* und bekommen erst nach einem Klick eine Rolle (danach bleibt sie dauerhaft erhalten).
+- **Ausfall eines Clients:** Die Welt dort **pausiert**, bis der PC zurück ist; dann geht es mit dem Stand vom Master weiter.
+- **Sicherung:** täglich automatisch auf ein zweites Laufwerk/USB, dazu **Savegames** (benennen, laden, zurückspringen) in der Leitstelle.
 - **Ereignis-Takt:** etwa alle 40 Echtminuten passiert ein Ereignis (große seltener, kleine häufiger; Regler in der Leitstelle).
 
 ### Wirtschaft
@@ -77,8 +81,15 @@ Damit nichts im Gesamtkontext ertrinkt, bekommt **jede große Aufgabe einen eige
 6. **Zentralfirmen und Ereignis-Motor**
 7. **Materialliste, Patente, Wettbewerb, Insolvenz und Neugründung**
 
-## Als Nächstes
-Erst **Anmeldung der Clients am Master und Umgang mit den Daten** klären (siehe unten), bevor etwas Neues gebaut wird.
+## Als Nächstes: Anmeldung und Datenhaltung umbauen (Agent 0)
+Geklärt, noch nicht gebaut:
+1. Client meldet die **MAC-Adresse** statt der Systemkennung (behebt den Fehler, dass alle diskless Clients gleich aussehen).
+2. Neue Rechner stehen als **wartend** in der Leitstelle und brauchen eine **Freigabe**; Hardware wird dauerhaft gespeichert.
+3. Zustand der Stadt (**jeder Bürger mit Geldbörse und Vorrat**) und das Chef-Gedächtnis wandern **auf den Master**; der Client lädt beim Start und schreibt regelmäßig zurück.
+4. Fällt ein Client aus, **pausiert** seine Firma oder Stadt (Welt dort friert ein).
+5. **Tägliche Sicherung und Savegames** in der Leitstelle.
 
 ## Offene Punkte
-Anmeldung und Datenhaltung: wird gerade mit Martin geklärt.
+- Welches Sprachmodell (nach der Hardware-Messung).
+- Bürgerzahl je Stadt (nach der Hardware-Messung).
+- Wie lange darf ein pausierter Client fehlen, bevor Gericht/Zentralbank reagieren?
