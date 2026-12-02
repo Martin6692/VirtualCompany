@@ -637,8 +637,8 @@ recipes = ["garn_spinnen", "stoff_weben", "tshirt_naehen"]
 id = "firma-9"
 name = "Bergwerk Silberstein"
 node = "client-9"
-workers = 2
-labor_per_tick = 3
+workers = 1
+labor_per_tick = 2
 start_capital = 2000000
 recipes = ["salz_abbauen", "ton_abbauen", "ziegel_brennen", "eisenerz_foerdern", "kohle_foerdern"]
 
@@ -677,8 +677,8 @@ recipes = ["zellstoff_kochen", "papier_herstellen", "zeitung_drucken"]
 id = "firma-13"
 name = "Chemiewerk Nordhafen"
 node = "client-13"
-workers = 2
-labor_per_tick = 3
+workers = 1
+labor_per_tick = 2
 start_capital = 2000000
 recipes = ["erdoel_foerdern", "chemikalien_herstellen", "druckfarbe_mischen"]
 
