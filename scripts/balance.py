@@ -103,6 +103,9 @@ def run(config_path: str, days: int, every: int, seed: int, stress: bool = False
         world.step()
         if t % (every * 24) == 0 or t == days * 24:
             rows.append(collect(world, nodes, config))
+            r = rows[-1]
+            print(f"  Tag {r['tag']}: Einw. {r['bevoelkerung']}, Stimmung {r['stimmung']}, arbeitslos "
+                  f"{r['arbeitslos']:.0%}, Insolv. {r['insolvenzen']}", file=sys.stderr, flush=True)
         bad = world.ledger.check_invariants()
         if bad:
             problems.append(f"Tick {t}: {bad}")
