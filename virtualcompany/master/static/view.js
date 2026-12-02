@@ -209,8 +209,14 @@
   let selected = null, selectedCard = null, chatBuilt = false;
   const initials = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((s) => s[0]).join("").toUpperCase();
 
+  let lastEntity = null;
   function renderPeople(e) {
-    const people = e.status?.people || [];
+    lastEntity = e;
+    const all = e.status?.people || [];
+    const fq = $("person-filter").value.trim().toLowerCase();
+    const people = fq ? all.filter((p) => `${p.name} ${p.role} ${p.activity}`.toLowerCase().includes(fq)) : all;
+    const total = kind === "city" ? e.citizens : all.length;
+    VC.setText($("person-count"), all.length ? `${people.length} von ${VC.num(total)} Personen gezeigt${kind === "city" && total > all.length ? "; weitere über die Bürger-Nummer" : ""}` : "");
     $("people-card").hidden = !people.length && kind !== "city";
     $("citizen-form").hidden = kind !== "city";
     VC.setHtml($("persons"), people.map((p) => `
@@ -219,7 +225,7 @@
         <span class="avatar" aria-hidden="true">${VC.esc(initials(p.name))}</span>
         <span class="who"><strong>${VC.esc(p.name)} <span class="muted">${VC.esc(p.role)}</span></strong>
         <span class="act">${VC.esc(p.activity)}</span></span></button></li>`).join("") ||
-      `<li class="empty">Noch niemand angemeldet.</li>`);
+      `<li class="empty">${fq ? "Niemand passt zur Suche." : "Noch niemand gemeldet. Die Personen erscheinen, sobald die Welt läuft."}</li>`);
     $("persons").querySelectorAll(".person").forEach((b) => {
       b.onclick = () => select(people.find((p) => p.agent === b.dataset.agent));
     });
@@ -268,6 +274,7 @@
       catch (err) { $("chat-log").insertAdjacentHTML("beforeend", `<div class="msg system">${VC.esc(String(err.message || err))}</div>`); }
       refreshChat(node).catch(() => {});
     };
+    $("person-filter").oninput = () => { if (lastEntity) renderPeople(lastEntity); };
     $("citizen-form").onsubmit = (ev) => {
       ev.preventDefault();
       const no = parseInt($("citizen-no").value, 10);

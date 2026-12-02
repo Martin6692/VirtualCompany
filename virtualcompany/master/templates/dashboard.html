@@ -33,6 +33,9 @@
     <button class="tab" role="tab" id="tab-firmen" aria-controls="panel-firmen" data-tab="firmen">Firmen und Städte</button>
     <button class="tab" role="tab" id="tab-markt" aria-controls="panel-markt" data-tab="markt">Markt</button>
     <button class="tab" role="tab" id="tab-arbeit" aria-controls="panel-arbeit" data-tab="arbeit">Arbeitsmarkt</button>
+    <button class="tab" role="tab" id="tab-vermoegen" aria-controls="panel-vermoegen" data-tab="vermoegen">Vermögen</button>
+    <button class="tab" role="tab" id="tab-katalog" aria-controls="panel-katalog" data-tab="katalog">Katalog und Patente</button>
+    <button class="tab" role="tab" id="tab-gericht" aria-controls="panel-gericht" data-tab="gericht">Gericht <span class="n" id="n-gericht" hidden></span></button>
     <button class="tab" role="tab" id="tab-bank" aria-controls="panel-bank" data-tab="bank">Bank</button>
     <button class="tab" role="tab" id="tab-ereignisse" aria-controls="panel-ereignisse" data-tab="ereignisse">Ereignisse</button>
     <button class="tab" role="tab" id="tab-zentral" aria-controls="panel-zentral" data-tab="zentral">Zentralfirmen</button>
@@ -66,6 +69,12 @@
             </div>
             <p class="muted small" id="speed-hint"></p>
           </div>
+          <div style="margin-top:1rem">
+            <label for="mpwh">Weltgeschwindigkeit: <b><span id="mpwh-label">–</span> Echtminuten je Weltstunde</b></label>
+            <input id="mpwh" type="range" min="0.5" max="30" step="0.5" value="1" style="width:100%" disabled aria-describedby="mpwh-hint">
+            <p class="muted small" id="mpwh-hint">Der Regler ist noch ein Platzhalter: Der Master liest den Wert beim Start aus der Konfiguration
+              (<code>[llm] minutes_per_world_hour</code>), eine Änderung zur Laufzeit gibt es noch nicht.</p>
+          </div>
         </section>
         <section class="card" aria-labelledby="h-money">
           <h2 id="h-money">Geldkreislauf</h2>
@@ -96,6 +105,11 @@
         <h2 id="h-machines">Zugeteilte Rechner</h2>
         <div class="table-wrap" id="machines"></div>
         <p class="muted small">Neue Rechner melden sich mit <code>python -m virtualcompany.client</code> und erscheinen hier als wartend, bis sie freigegeben werden.</p>
+      </section>
+      <section class="card" aria-labelledby="h-think">
+        <h2 id="h-think">Denkbudget und Hardware</h2>
+        <div class="kpis" id="think-kpis"></div>
+        <p class="muted small" id="think-hint"></p>
       </section>
     </div>
 
@@ -142,6 +156,50 @@
         <h2 id="h-labor">Firmen als Arbeitgeber</h2>
         <div class="table-wrap" id="labor-table"></div>
       </section>
+    </div>
+
+    <!-- Vermögen -->
+    <div class="panel" role="tabpanel" id="panel-vermoegen" aria-labelledby="tab-vermoegen" tabindex="-1" hidden>
+      <div class="row" style="margin-bottom:.8rem">
+        <label class="field">Stadt <select id="wealth-city"><option value="">alle Städte</option></select></label>
+        <label class="field">Anzahl <select id="wealth-top"><option>10</option><option>25</option><option>50</option></select></label>
+      </div>
+      <div class="kpis" id="wealth-kpis"></div>
+      <div class="grid">
+        <section class="card" aria-labelledby="h-wf"><h2 id="h-wf">Reichste Familien</h2><div class="table-wrap" id="wealth-families"></div></section>
+        <section class="card" aria-labelledby="h-wp"><h2 id="h-wp">Reichste Personen</h2><div class="table-wrap" id="wealth-persons"></div></section>
+      </div>
+    </div>
+
+    <!-- Katalog und Patente -->
+    <div class="panel" role="tabpanel" id="panel-katalog" aria-labelledby="tab-katalog" tabindex="-1" hidden>
+      <div class="kpis" id="cat-kpis"></div>
+      <section class="card" aria-labelledby="h-pat">
+        <h2 id="h-pat">Patente</h2>
+        <div class="table-wrap" id="patents"></div>
+      </section>
+      <section class="card" aria-labelledby="h-comp">
+        <h2 id="h-comp">Wettbewerb <span class="muted small grow">Produkte mit mehreren Herstellern</span></h2>
+        <div class="table-wrap" id="competition"></div>
+      </section>
+      <section class="card" aria-labelledby="h-mat">
+        <h2 id="h-mat">Materialkatalog</h2>
+        <div class="row" style="margin-bottom:.7rem">
+          <label class="field grow">Suche <input id="mat-q" type="search" placeholder="Name oder Kennung"></label>
+          <label class="field">Kategorie <select id="mat-cat"><option value="">alle</option></select></label>
+        </div>
+        <div class="table-wrap" id="materials"></div>
+      </section>
+    </div>
+
+    <!-- Gericht -->
+    <div class="panel" role="tabpanel" id="panel-gericht" aria-labelledby="tab-gericht" tabindex="-1" hidden>
+      <div class="kpis" id="court-kpis"></div>
+      <div class="grid">
+        <section class="card" aria-labelledby="h-distress"><h2 id="h-distress">In Not</h2><div id="court-distress"></div></section>
+        <section class="card" aria-labelledby="h-vacant"><h2 id="h-vacant">Freie Firmenplätze</h2><div id="court-vacant"></div></section>
+      </div>
+      <section class="card" aria-labelledby="h-cases"><h2 id="h-cases">Verfahren</h2><div id="court-cases"></div></section>
     </div>
 
     <!-- Zentralfirmen -->

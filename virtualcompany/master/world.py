@@ -850,6 +850,7 @@ class World(LifecycleMixin):
                           "budget_per_hour": self.config.think_budget_per_hour,
                           "max_citizens": {r["id"]: self.recommended_max_citizens(r["hardware"])
                                            for r in self.registry.all()}},
+                "minutes_per_tick": self.config.minutes_per_tick,
                 "firms": [self._firm_view(f, now) for f in self.config.firms],
                 "cities": [self._city_view(c, now) for c in self.config.cities],
                 "labor": self.labor.summary(),

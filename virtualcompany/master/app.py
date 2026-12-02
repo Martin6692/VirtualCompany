@@ -10,6 +10,9 @@ API (JSON):
     GET  /api/view/<firm|city>/<id>     Zustand einer Firma/Stadt
     GET  /api/logs?since=<id>&node=<n>  neue Log-Einträge
     GET  /api/transactions?limit=&account=
+    GET  /api/wealth[/<id>]             Vermögen (Familien, Personen)
+    GET  /api/catalog?q=&category=      Materialkatalog
+    GET  /api/patents, /api/insolvency  Patentregister, Insolvenzgericht
     POST /api/world/start | pause | step
     POST /api/world/speed               {"ticks_per_second": 2}
     POST /api/sim/speed                 {"minutes_per_world_hour": 2.0}  Echtminuten je Weltstunde (live)
@@ -114,6 +117,28 @@ def create_app(world: World) -> Flask:
             return jsonify(world.ledger.family_wealth(sub_id))
         except LedgerError:
             return fail("unbekannt", 404)
+
+    @app.get("/api/catalog")
+    def catalog_search():
+        """Materialkatalog durchsuchen: ?q=<Text>&category=<Kategorie>&limit=<n>."""
+        if world.catalog is None:
+            return jsonify({"enabled": False, "summary": {}, "items": []})
+        limit = max(1, min(request.args.get("limit", default=100, type=int), 500))
+        found = world.catalog.search(request.args.get("q", ""), request.args.get("category") or None)
+        items = [{**x.to_dict(), "active": x.id in world.config.goods} for x in found[:limit]]
+        return jsonify({"enabled": True, "summary": world.catalog.summary(), "total": len(found), "items": items,
+                        "categories": world.catalog.categories()})
+
+    @app.get("/api/patents")
+    def patents_list():
+        return jsonify(world.patents.summary() if world.patents is not None else [])
+
+    @app.get("/api/insolvency")
+    def insolvency_state():
+        """Insolvenzgericht: offene Not-Fälle, freie Firmenplätze und die letzten Verfahren."""
+        if world.insolvency is None:
+            return jsonify({"enabled": False, "vacant": [], "distress": {}, "cases": []})
+        return jsonify({"enabled": True, **world.insolvency.summary()})
 
     # --- Steuerung -------------------------------------------------------------
     @app.post("/api/world/<action>")

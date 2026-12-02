@@ -5,7 +5,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const esc = VC.esc;
-  const TABS = ["uebersicht", "rechner", "firmen", "markt", "arbeit", "bank", "ereignisse", "zentral", "spielstaende", "warnungen", "logs"];
+  const TABS = ["uebersicht", "rechner", "firmen", "markt", "arbeit", "vermoegen", "katalog", "gericht", "bank", "ereignisse", "zentral", "spielstaende", "warnungen", "logs"];
   const PHASES = { lobby: "Wartet auf Start", running: "Läuft", paused: "Pausiert", ending: "Wird beendet", ended: "Beendet" };
 
   let S = null;                // letzter Zustand
@@ -136,11 +136,12 @@
   function machineId(m) { return m.machine || m.mac; }
   function machineName(m) { return m.hostname || m.mac || m.machine; }
   function machineStatus(m) {
+    if (m.status === "waiting" && m.rejected) return "rejected";   // abgelehnt: wartet ohne Rolle weiter
     if (m.status) return m.status;
     if (!m.node) return "waiting";
     return m.online ? "online" : "offline";
   }
-  const STATUS_TXT = { waiting: "wartet", approved: "freigegeben", online: "online", offline: "offline" };
+  const STATUS_TXT = { waiting: "wartet", rejected: "abgelehnt", approved: "freigegeben", online: "online", offline: "offline" };
 
   $("panel-rechner").addEventListener("change", (ev) => {
     const sel = ev.target.closest("select[data-machine]");
@@ -158,7 +159,7 @@
       act(() => VC.post(`/api/machines/${encodeURIComponent(id)}/approve`, val ? { node: val } : {}), `${name} freigegeben`);
     } else if (b.dataset.m === "reject") {
       const ok = await VC.confirmDialog({ title: `Rechner ${name} ablehnen?`, confirmLabel: "Ablehnen", danger: true,
-        text: `<p>Der Rechner bekommt keinen Platz und taucht erst nach einem neuen Anmeldeversuch wieder auf.</p>` });
+        text: `<p>Der Rechner bekommt keinen Platz. Er bleibt als „abgelehnt“ in der Liste und lässt sich später doch noch freigeben.</p>` });
       if (ok) act(() => VC.post(`/api/machines/${encodeURIComponent(id)}/reject`), `${name} abgelehnt`);
     } else if (b.dataset.m === "assign") {
       const target = val === "__none" ? null : val;
@@ -213,6 +214,8 @@
     wn.className = "n" + (n ? "" : " zero");
     $("warn-btn").setAttribute("aria-label", n === null ? "Warnungen, noch nicht verfügbar" : `${n} Warnungen, zu den Warnungen`);
     const tn = $("n-warnungen"); tn.hidden = !n; tn.textContent = n || "";
+    const nCases = (S.insolvency?.vacant || []).length + Object.keys(S.insolvency?.distress || {}).length;
+    const gn = $("n-gericht"); gn.hidden = !nCases; gn.textContent = nCases || "";
     const waiting = (S.machines || []).filter((m) => machineStatus(m) === "waiting").length;
     const rn = $("n-rechner"); rn.hidden = !waiting; rn.textContent = waiting || "";
     $("btn-start").disabled = ["running", "ending", "ended"].includes(p);
@@ -237,7 +240,8 @@
     let h = `<div class="kv"><span>Letzter Stichtag</span><b>${c.last_tick === null || c.last_tick === undefined ? "noch keiner" : "Tick " + VC.num(c.last_tick)}</b></div>`;
     h += `<div class="kv"><span>Gesichert</span><b>${c.last_time ? `${esc(VC.dateTime(c.last_time))} (${esc(VC.agoTs(c.last_time))})` : "–"}</b></div>`;
     h += `<div class="kv"><span>Rhythmus</span><b>alle ${esc(c.interval_minutes ?? "?")} Minuten</b></div>`;
-    h += `<div class="kv"><span>Läuft gerade</span><b>${c.pending ? '<span class="badge warn">ja, Clients melden ihren Stand</span>' : "nein"}</b></div>`;
+    const pend = Array.isArray(c.pending) ? c.pending : (c.pending ? [true] : []);
+    h += `<div class="kv"><span>Läuft gerade</span><b>${pend.length ? `<span class="badge warn">ja, es fehlen: ${esc(pend.filter((x) => x !== true).join(", ") || "Clients")}</span>` : "nein"}</b></div>`;
     return h;
   }
 
@@ -255,6 +259,7 @@
       kpi("Geld im Umlauf", VC.moneyShort(m.circulation, cur), "ohne Zentralbank und Staat") +
       kpi("Ledger-Prüfung", ledgerOk ? "in Ordnung" : "FEHLER", ledgerOk ? "Summe aller Salden ist 0" : `${m.problems.length} Problem(e)`, ledgerOk ? "" : "alert"));
 
+    if (S.think?.minutes_per_world_hour) { $("mpwh").value = S.think.minutes_per_world_hour; VC.setText($("mpwh-label"), VC.dec(S.think.minutes_per_world_hour)); }
     $("speed-hint").textContent = S.minutes_per_tick
       ? `1 Tick = ${S.minutes_per_tick} Weltminuten. Eine Weltstunde dauert so ${VC.dec((60 / S.minutes_per_tick) / S.ticks_per_second)} Sekunden.` : "";
 
@@ -303,34 +308,66 @@
     hw = hw || {};
     return [hw.cpu, hw.cores ? `${hw.cores} Kerne` : "", hw.ram_gb ? `${hw.ram_gb} GB RAM` : "", hw.gpu ? `GPU: ${hw.gpu}` : ""].filter(Boolean).join(" · ") || "–";
   }
+  // Denkbudget: LLM-Entscheidungen je Weltstunde (gleiche Formel wie common/thinkbudget.decisions_per_world_hour)
+  function budgetOf(hw) {
+    const t = S.think || {};
+    if (t.budget_per_hour > 0) return t.budget_per_hour;
+    const tps = (hw || {}).tokens_per_s;
+    if (!tps || !(t.minutes_per_world_hour > 0)) return null;
+    return Math.floor(t.minutes_per_world_hour * 60 * 0.8 * tps / 120);
+  }
+  function measureText(hw) {
+    hw = hw || {};
+    const bits = [hw.tokens_per_s ? `${VC.dec(hw.tokens_per_s)} Token/s` : "", hw.ram_free_gb !== undefined ? `${VC.dec(hw.ram_free_gb)} GB frei` : ""].filter(Boolean);
+    return bits.length ? bits.join(" · ") + (hw.bench_source ? ` (${hw.bench_source})` : "") : "keine Messung";
+  }
+
+  function renderThink() {
+    const ms = (S.machines || []).filter((m) => !["waiting", "rejected"].includes(machineStatus(m)));
+    const t = S.think || {};
+    const known = ms.map((m) => budgetOf(m.hardware)).filter((b) => b !== null);
+    const sum = known.reduce((a, b) => a + b, 0);
+    const tps = ms.reduce((a, m) => a + ((m.hardware || {}).tokens_per_s || 0), 0);
+    VC.setHtml($("think-kpis"),
+      kpi("Rechner mit Rolle", String(ms.length), `${(S.machines || []).length - ms.length} warten`) +
+      kpi("Rechenleistung", tps ? `${VC.dec(tps)} Token/s` : "–", "Summe der Messwerte") +
+      kpi("Denkbudget", known.length ? `${VC.num(sum)} / Weltstunde` : "–", known.length ? "LLM-Entscheidungen aller Rechner" : "noch keine Messwerte") +
+      kpi("Weltstunde", t.minutes_per_world_hour ? `${VC.dec(t.minutes_per_world_hour)} min` : "–", "Echtzeit je Weltstunde"));
+    $("think-hint").textContent = t.budget_per_hour > 0
+      ? `Festes Budget aus der Konfiguration: ${t.budget_per_hour} Entscheidungen je Weltstunde und Rechner.`
+      : "Aus der Messung abgeleitet: Token/s × Echtzeit je Weltstunde × 80 % Auslastung ÷ 120 Token je Entscheidung. Wichtiges (Chat mit Menschen) wird zuerst gedacht, der Alltag läuft per Regeln.";
+  }
 
   function renderMachines() {
+    renderThink();
     if (!has("machines")) {
       VC.setHtml($("queue"), na("Rechnerliste")); VC.setHtml($("machines"), "");
       return;
     }
     const ms = S.machines;
     const free = S.free_slots || [];
-    const waiting = ms.filter((m) => machineStatus(m) === "waiting");
-    const rest = ms.filter((m) => machineStatus(m) !== "waiting");
+    const queue = ["waiting", "rejected"];
+    const waiting = ms.filter((m) => machineStatus(m) === "waiting").concat(ms.filter((m) => machineStatus(m) === "rejected"));
+    const rest = ms.filter((m) => !queue.includes(machineStatus(m)));
     const opts = (cur, none) => [`<option value="">${none}</option>`]
       .concat(free.map((n) => `<option value="${esc(n)}" ${n === cur ? "selected" : ""}>${esc(n)}</option>`)).join("");
 
     VC.setHtml($("queue"), waiting.length ? `<div class="grid">${waiting.map((m) => {
       const id = esc(machineId(m));
-      return `<div class="entity"><div class="entity-head"><span class="badge waiting">wartet</span> ${esc(machineName(m))}
+      return `<div class="entity"><div class="entity-head"><span class="badge ${m.rejected ? "bad" : "waiting"}">${m.rejected ? "abgelehnt" : "wartet"}</span> ${esc(machineName(m))}
           <span class="muted">${esc(VC.ago(m.seen))}</span></div>
         <div class="small muted mono">${esc(m.mac || m.machine)}</div>
         <p class="small">${esc(hwText(m.hardware))}</p>
+        <p class="small muted">Messung: ${esc(measureText(m.hardware))}${budgetOf(m.hardware) !== null ? ` · Denkbudget ${VC.num(budgetOf(m.hardware))}/Weltstunde` : ""}</p>
         <label class="field">Platz zuteilen
           <select data-machine="${id}" data-fk="q-${id}-sel">${opts(pendingNode[machineId(m)], "nächster freier Platz")}</select></label>
         <div class="row" style="margin-top:.6rem">
           <button type="button" class="btn good" data-m="approve" data-machine="${id}" data-fk="q-${id}-a">Freigeben</button>
-          <button type="button" class="btn danger" data-m="reject" data-machine="${id}" data-fk="q-${id}-r">Ablehnen</button></div></div>`;
+          ${m.rejected ? "" : `<button type="button" class="btn danger" data-m="reject" data-machine="${id}" data-fk="q-${id}-r">Ablehnen</button>`}</div></div>`;
     }).join("")}</div>` : `<p class="empty">Kein neuer Rechner wartet auf Freigabe.</p>`);
 
     VC.setHtml($("machines"), rest.length ? `<table class="table stack-sm"><thead><tr>
-      <th>Rechner</th><th>Hardware</th><th>Status</th><th>Platz und Rolle</th><th>Zuletzt gesehen</th><th>Sicherung</th><th>Umsetzen</th></tr></thead><tbody>` +
+      <th>Rechner</th><th>Hardware</th><th>Messwerte</th><th>Status</th><th>Platz und Rolle</th><th>Zuletzt gesehen</th><th>Sicherung</th><th>Umsetzen</th></tr></thead><tbody>` +
       rest.map((m) => {
         const id = esc(machineId(m)), st = machineStatus(m);
         const choice = pendingNode[machineId(m)] ?? "";
@@ -341,6 +378,7 @@
           : `Tick ${VC.num(m.checkpoint_tick)}${m.checkpoint_age !== undefined && m.checkpoint_age !== null ? ` (${VC.ago(m.checkpoint_age)})` : ""}`;
         return `<tr><td data-label="Rechner"><strong>${esc(machineName(m))}</strong><div class="small muted mono">${esc(m.mac || m.machine)}</div></td>
           <td data-label="Hardware" class="small">${esc(hwText(m.hardware))}</td>
+          <td data-label="Messwerte" class="small">${esc(measureText(m.hardware))}${budgetOf(m.hardware) !== null ? `<div class="muted">Denkbudget ${VC.num(budgetOf(m.hardware))}/Weltstunde</div>` : ""}</td>
           <td data-label="Status"><span class="badge ${esc(st)}">${esc(STATUS_TXT[st] || st)}</span></td>
           <td data-label="Platz">${esc(m.node || "–")} <span class="muted small">${esc(m.role || "")}</span></td>
           <td data-label="Zuletzt gesehen" class="nowrap">${esc(VC.ago(m.seen))}</td>
@@ -469,6 +507,123 @@
       || `<li class="empty">Noch keine Ereignisse.</li>`);
   }
 
+
+  // --- Vermögen (/api/wealth) ----------------------------------------------------------
+  let wealthAt = 0, wealthBusy = false;
+  function wealthTable(rows, cols) {
+    return rows.length ? `<table class="table stack-sm"><thead><tr><th class="num">#</th>${cols.map((c) => `<th${c.num ? ' class="num"' : ""}>${esc(c.h)}</th>`).join("")}</tr></thead><tbody>` +
+      rows.map((r, i) => `<tr><td class="num" data-label="Rang">${i + 1}</td>${cols.map((c) => `<td${c.num ? ' class="num"' : ""} data-label="${esc(c.h)}">${c.f(r)}</td>`).join("")}</tr>`).join("") + `</tbody></table>`
+      : `<p class="empty">Noch keine Daten.</p>`;
+  }
+  async function renderWealth() {
+    const sel = $("wealth-city");
+    if (sel.options.length !== S.cities.length + 1) {
+      const cur = sel.value;
+      sel.innerHTML = `<option value="">alle Städte</option>` + S.cities.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+      sel.value = cur;
+    }
+    if (wealthBusy || Date.now() - wealthAt < 3000) return;
+    wealthBusy = true;
+    try {
+      const q = `top=${encodeURIComponent($("wealth-top").value)}` + (sel.value ? `&city=${encodeURIComponent(sel.value)}` : "");
+      const w = await VC.getJSON(`/api/wealth?${q}`);
+      wealthAt = Date.now();
+      const cur = S.currency;
+      VC.setHtml($("wealth-kpis"),
+        kpi("Vermögen der Bürger", VC.moneyShort(w.total, cur), "Haushaltskonten und Taschen") +
+        kpi("Familien", VC.num(w.households), `${VC.num(w.persons)} Personen`) +
+        kpi("Auf Haushaltskonten", VC.moneyShort(w.in_household_accounts, cur), "") +
+        kpi("In den Taschen", VC.moneyShort(w.in_pockets, cur), "") +
+        kpi("Ø je Familie", w.households ? VC.moneyShort(Math.round(w.total / w.households), cur) : "–", ""));
+      const city = (id) => S.cities.find((c) => id.startsWith(c.id + ":"))?.name || "";
+      VC.setHtml($("wealth-families"), wealthTable(w.richest_families, [
+        { h: "Familie", f: (r) => `<strong>${esc(r.name || r.id)}</strong> <span class="muted small">${esc(city(r.id))}</span>` },
+        { h: "Mitglieder", num: true, f: (r) => VC.num(r.members) },
+        { h: "Vermögen", num: true, f: (r) => VC.money(r.total, cur) }]));
+      VC.setHtml($("wealth-persons"), wealthTable(w.richest_persons, [
+        { h: "Person", f: (r) => `<strong>${esc(r.name)}</strong> <span class="muted small">${esc(city(r.id))}</span>` },
+        { h: "Vermögen", num: true, f: (r) => VC.money(r.balance, cur) }]));
+    } catch (e) { VC.setHtml($("wealth-kpis"), na("Vermögensübersicht")); }
+    finally { wealthBusy = false; }
+  }
+  $("wealth-city").addEventListener("change", () => { wealthAt = 0; renderWealth(); });
+  $("wealth-top").addEventListener("change", () => { wealthAt = 0; renderWealth(); });
+
+  // --- Katalog und Patente ---------------------------------------------------------------
+  let matKey = "", matBusy = false, matTimer = null;
+  function firmName(id) { return S.firms.find((f) => f.id === id)?.name || id; }
+  function renderCatalog() {
+    const cur = S.currency, cat = S.catalog, pats = S.patents;
+    VC.setHtml($("cat-kpis"), cat
+      ? kpi("Materialien", VC.num(cat.materials), `${VC.num(cat.active)} im Spiel, ${VC.num(cat.custom)} von Firmen erfunden`) +
+        kpi("Kategorien", VC.num(Object.keys(cat.categories).length), "") +
+        kpi("Patente", pats ? VC.num(pats.length) : "–", pats ? `${pats.filter((p) => p.licensees.length).length} mit Lizenznehmern` : "") +
+        kpi("Mit Wettbewerb", VC.num((cat.competition || []).length), "Produkte mit mehreren Herstellern")
+      : na("Materialkatalog"));
+    VC.setHtml($("patents"), !pats ? na("Patentregister") : pats.length
+      ? `<table class="table stack-sm"><thead><tr><th>Produkt</th><th>Inhaber</th><th class="num">Angemeldet</th><th class="num">Läuft ab</th><th class="num">Lizenzgebühr</th><th>Lizenznehmer</th></tr></thead><tbody>` +
+        pats.map((p) => `<tr><td data-label="Produkt"><strong>${esc(goodName(p.product))}</strong></td><td data-label="Inhaber">${esc(firmName(p.owner))}</td>
+          <td class="num" data-label="Angemeldet">Tick ${VC.num(p.filed)}</td><td class="num" data-label="Läuft ab">Tick ${VC.num(p.expires)} <span class="muted small">(in ${VC.num(Math.max(0, p.expires - S.tick))})</span></td>
+          <td class="num" data-label="Lizenzgebühr">${p.license_fee ? VC.money(p.license_fee, cur) : "frei"}</td>
+          <td data-label="Lizenznehmer">${p.licensees.length ? p.licensees.map((l) => esc(firmName(l))).join(", ") : "–"}</td></tr>`).join("") + `</tbody></table>`
+      : `<p class="empty">Noch kein Patent angemeldet.</p>`);
+    const comp = cat?.competition || [];
+    VC.setHtml($("competition"), comp.length
+      ? `<table class="table stack-sm"><thead><tr><th>Produkt</th><th>Hersteller</th><th class="num">Marktpreis</th><th class="num">Referenz</th><th class="num">Abweichung</th></tr></thead><tbody>` +
+        comp.map((c) => `<tr><td data-label="Produkt"><strong>${esc(goodName(c.product))}</strong></td><td data-label="Hersteller">${c.producers.map((x) => esc(firmName(x))).join(", ")}</td>
+          <td class="num" data-label="Marktpreis">${c.price ? VC.money(c.price, cur) : "–"}</td><td class="num" data-label="Referenz">${c.reference ? VC.money(c.reference, cur) : "–"}</td>
+          <td class="num" data-label="Abweichung">${c.deviation === null || c.deviation === undefined ? "–" : (c.deviation > 0 ? "+" : "") + VC.pct(c.deviation)}</td></tr>`).join("") + `</tbody></table>`
+      : `<p class="empty">Kein Produkt wird von mehreren Firmen hergestellt.</p>`);
+    if (cat) {
+      const sel = $("mat-cat");
+      const names = Object.keys(cat.categories).sort();
+      if (sel.options.length !== names.length + 1) {
+        const c0 = sel.value;
+        sel.innerHTML = `<option value="">alle</option>` + names.map((n) => `<option value="${esc(n)}">${esc(n)} (${cat.categories[n]})</option>`).join("");
+        sel.value = c0;
+      }
+      loadMaterials();
+    }
+  }
+  async function loadMaterials() {
+    const key = `${$("mat-q").value.trim()}|${$("mat-cat").value}`;
+    if (key === matKey || matBusy) return;
+    matBusy = true; matKey = key;
+    try {
+      const d = await VC.getJSON(`/api/catalog?limit=60&q=${encodeURIComponent($("mat-q").value.trim())}&category=${encodeURIComponent($("mat-cat").value)}`);
+      const cur = S.currency;
+      VC.setHtml($("materials"), d.items.length
+        ? `<p class="muted small">${d.items.length} von ${d.total} Treffern</p><table class="table stack-sm"><thead><tr><th>Material</th><th>Kategorie</th><th class="num">Referenzpreis</th><th>Zutaten je Durchlauf</th><th>Im Spiel</th></tr></thead><tbody>` +
+          d.items.map((m) => `<tr><td data-label="Material"><strong>${esc(m.name)}</strong> <span class="muted small">/${esc(m.unit)}</span></td><td data-label="Kategorie">${esc(m.category)}</td>
+            <td class="num" data-label="Referenzpreis">${VC.money(m.price, cur)}</td>
+            <td data-label="Zutaten" class="small">${Object.entries(m.inputs || {}).map(([g, q]) => `${q}× ${esc(g)}`).join(", ") || "Rohstoff"}</td>
+            <td data-label="Im Spiel">${m.active ? '<span class="badge online">aktiv</span>' : '<span class="muted">nein</span>'}</td></tr>`).join("") + `</tbody></table>`
+        : `<p class="empty">Nichts gefunden.</p>`);
+    } catch (e) { matKey = ""; VC.setHtml($("materials"), na("Materialkatalog")); }
+    finally { matBusy = false; }
+  }
+  $("mat-q").addEventListener("input", () => { clearTimeout(matTimer); matTimer = setTimeout(loadMaterials, 250); });
+  $("mat-cat").addEventListener("change", loadMaterials);
+
+  // --- Gericht (Insolvenz) -------------------------------------------------------------------
+  function renderCourt() {
+    const ins = S.insolvency, cur = S.currency;
+    if (!ins) { VC.setHtml($("court-kpis"), na("Insolvenzgericht")); return; }
+    const distress = Object.entries(ins.distress || {});
+    VC.setHtml($("court-kpis"),
+      kpi("Verfahren", VC.num(ins.cases.length), "die letzten zehn") +
+      kpi("Firmen in Not", VC.num(distress.length), "Prüfung alle 24 Ticks", distress.length ? "alert" : "") +
+      kpi("Freie Firmenplätze", VC.num(ins.vacant.length), "warten auf eine Neugründung", ins.vacant.length ? "alert" : "") +
+      kpi("Mindestkapital", VC.money(ins.min_capital, cur), "für eine Neugründung"));
+    VC.setHtml($("court-distress"), distress.length ? `<ul class="list">${distress.map(([f, n]) =>
+      `<li><b>${esc(firmName(f))}</b> <span class="muted small">${esc(n)} Prüfung(en) in Folge zahlungsunfähig</span></li>`).join("")}</ul>` : `<p class="empty">Keine Firma in Not. ✔</p>`);
+    VC.setHtml($("court-vacant"), ins.vacant.length ? `<ul class="list">${ins.vacant.map((v) =>
+      `<li><b>${esc(v.firm)}</b> <span class="muted small">Platz ${esc(v.node || "?")} seit Tick ${esc(v.since)}, früher ${esc(v.former || "–")}</span></li>`).join("")}</ul>` : `<p class="empty">Alle Plätze sind besetzt.</p>`);
+    VC.setHtml($("court-cases"), ins.cases.length ? ins.cases.map((c) => `<details class="case"><summary><b>${esc(c.name)}</b>
+      <span class="muted small">Tick ${esc(c.tick)} · ${esc(c.reason)}${c.estate !== undefined ? ` · Masse ${VC.money(c.estate, cur)}` : ""}</span></summary>
+      <ol class="small">${(c.steps || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ol></details>`).join("") : `<p class="empty">Noch kein Verfahren.</p>`);
+  }
+
   // --- Zentralfirmen -----------------------------------------------------------------
   async function renderCentral() {
     let c;
@@ -488,7 +643,7 @@
     if (!has("saves")) { VC.setHtml($("saves"), na("Spielstände")); return; }
     const kinds = { auto: "automatisch", manual: "manuell" };
     VC.setHtml($("saves"), S.saves.length ? `<table class="table stack-sm"><thead><tr><th>Name</th><th>Art</th><th class="num">Tick</th><th>Weltzeit</th><th>Erstellt</th><th class="num">Größe</th><th></th></tr></thead><tbody>` +
-      S.saves.map((sv) => `<tr><td data-label="Name"><strong>${esc(sv.name)}</strong></td>
+      S.saves.map((sv) => `<tr><td data-label="Name"><strong>${esc(sv.name)}</strong>${sv.carried && sv.carried.length ? `<div class="small muted" title="Diese Knoten waren beim Stichtag nicht erreichbar; ihr letzter Stand wurde übernommen">übernommen: ${esc(sv.carried.join(", "))}</div>` : ""}</td>
         <td data-label="Art"><span class="badge ${sv.kind === "manual" ? "info" : ""}">${esc(kinds[sv.kind] || sv.kind)}</span></td>
         <td class="num" data-label="Tick">${VC.num(sv.tick)}</td><td data-label="Weltzeit">${esc(VC.simTime(sv.sim_time))}</td>
         <td data-label="Erstellt">${esc(VC.dateTime(sv.created))}</td><td class="num" data-label="Größe">${esc(VC.bytes(sv.size))}</td>
@@ -538,7 +693,7 @@
       ln.innerHTML = `<option value="">alle</option>` + [...knownNodes].sort().map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
       ln.value = cur;
     }
-    ({ uebersicht: renderOverview, rechner: renderMachines, firmen: renderFirms, markt: renderMarket, arbeit: renderLabor, bank: () => VCBank.render(S),
+    ({ uebersicht: renderOverview, rechner: renderMachines, firmen: renderFirms, markt: renderMarket, arbeit: renderLabor, vermoegen: renderWealth, katalog: renderCatalog, gericht: renderCourt, bank: () => VCBank.render(S),
        ereignisse: renderEvents, zentral: renderCentral, spielstaende: renderSaves, warnungen: renderWarnings, logs: renderLogs })[tab]();
   }
 
