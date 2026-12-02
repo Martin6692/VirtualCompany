@@ -246,6 +246,7 @@ class CityNode(NodeBase):
                     if c.id in swayed:
                         c.employed, c.employer, c.wage = False, "", 0
                 quitters += [i for i in swayed if i not in quitters]
+            quitters += [i for i in e.minds.quitters() if i not in quitters]   # eigene Entscheidung (Bürger-Geist)
             if quitters:
                 self.send(m.T_QUIT, {"city": city.id, "ids": quitters})
             e.day_reset(labor_market=st.labor_active)

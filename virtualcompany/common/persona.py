@@ -47,6 +47,10 @@ KEYWORDS: dict[str, tuple[str, ...]] = {
     "ziel": ("ziel", "plan", "strategie", "idee", "zukunft", "vorhaben", "wünsch"),
     "gespraech": ("gespräch", "gesprochen", "geredet", "unterhal", "erzähl", "gerücht", "klatsch", "neuigkeit",
                   "getratscht", "geplaudert"),
+    "erinnerung": ("erinner", "gestern", "tagebuch", "passiert", "erlebt", "früher"),
+    "gefuehl": ("fühl", "gefühl", "angst", "ärger", "wütend", "einsam", "traurig", "freust"),
+    "beziehung": ("freund", "familie", "partner", "nachbar", "feind", "beziehung", "mögen", "magst"),
+    "meinung": ("meinung", "halten sie von", "hältst", "denkst", "gerücht", "chef", "stadt", "vertrau"),
     "lager": ("lager", "vorrat", "bestand", "produz", "herstell"),
 }
 

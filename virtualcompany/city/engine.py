@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from virtualcompany.city.mind import CityMind
 from virtualcompany.common.config import CityConfig, Config
 from virtualcompany.common.persona import Persona
 
@@ -125,6 +126,7 @@ class CityEngine:
         self.bought_today: dict[str, int] = {}
         self.spent_today = 0
         self._noted: dict[int, int] = {}
+        self.minds = CityMind(self)       # Bürger-Geist (city/mind.py): Gedächtnis, Gefühle, Beziehungen
 
     # --- Aufbau ----------------------------------------------------------------
     def _make_citizen(self, i: int) -> Citizen:
@@ -169,6 +171,7 @@ class CityEngine:
                 c.desperate_ticks += 1
             else:
                 c.desperate_ticks = 0
+        self.minds.on_tick(sim_time)
 
     # --- Verbrauch -------------------------------------------------------------
     def consume(self) -> dict[str, int]:
@@ -435,6 +438,7 @@ class CityEngine:
         self._apply_jobs(self.jobs)
 
     def day_reset(self, labor_market: bool = False) -> None:
+        self.minds.on_day()
         if not labor_market:
             self.churn()
         self.consumed_today = {}
@@ -528,6 +532,9 @@ class CityEngine:
             "stimmung": "Mir geht es " + ("gut." if mood >= 70 else "so lala." if mood >= 45 else "nicht gut."),
             "preis": "Ich achte auf die Preise, " + ("denn ich muss sparen." if c.thrift > 1.15 else "aber ich gönne mir gern etwas."),
         }
+        extra_facts, extra_topics = self.minds.persona_extras(c)
+        facts += extra_facts
+        topics = {**extra_topics, **topics}
         return Persona(f"b.{self.city.id}.{c.id}", c.name, f"Bürger von {city_name}", activity, facts, topics)
 
     def cast(self, sim_time: datetime, city_name: str, n: int = 10) -> list[dict[str, Any]]:
