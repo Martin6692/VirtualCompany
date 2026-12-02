@@ -1,0 +1,1826 @@
+# Master-Materialkatalog (Referenzpreise in Cent).
+#
+# Der Preis ist der RICHTWERT des Masters; am Markt schwankt der Preis im Preisband darum herum.
+# Je Eintrag ein Rezept-Vorschlag: `output` Einheiten je Durchlauf, `labor` Arbeitseinheiten, `inputs` = Vorprodukte.
+# Neue Materialien kommen per Idee (kind = new_material) dazu, der Master trägt sie ein.
+# Beträge in Cent. Zutaten müssen im Katalog stehen (keine Zyklen).
+
+# --- Landwirtschaft ----------------------------------------
+
+[[material]]
+id = "getreide"
+name = "Getreide"
+category = "Landwirtschaft"
+unit = "kg"
+price = 40
+output = 20
+labor = 2
+inputs = {}
+
+[[material]]
+id = "kartoffeln"
+name = "Kartoffeln"
+category = "Landwirtschaft"
+unit = "kg"
+price = 50
+output = 20
+labor = 2
+inputs = {}
+
+[[material]]
+id = "gemuese"
+name = "Gemüse"
+category = "Landwirtschaft"
+unit = "kg"
+price = 120
+output = 15
+labor = 2
+inputs = {}
+
+[[material]]
+id = "obst"
+name = "Obst"
+category = "Landwirtschaft"
+unit = "kg"
+price = 160
+output = 15
+labor = 2
+inputs = {}
+
+[[material]]
+id = "zuckerrueben"
+name = "Zuckerrüben"
+category = "Landwirtschaft"
+unit = "kg"
+price = 30
+output = 25
+labor = 2
+inputs = {}
+
+[[material]]
+id = "raps"
+name = "Raps"
+category = "Landwirtschaft"
+unit = "kg"
+price = 70
+output = 20
+labor = 2
+inputs = {}
+
+[[material]]
+id = "hopfen"
+name = "Hopfen"
+category = "Landwirtschaft"
+unit = "kg"
+price = 600
+output = 5
+labor = 2
+inputs = {}
+
+[[material]]
+id = "trauben"
+name = "Trauben"
+category = "Landwirtschaft"
+unit = "kg"
+price = 200
+output = 12
+labor = 2
+inputs = {}
+
+[[material]]
+id = "baumwolle"
+name = "Baumwolle"
+category = "Landwirtschaft"
+unit = "kg"
+price = 180
+output = 10
+labor = 2
+inputs = {}
+
+[[material]]
+id = "flachs"
+name = "Flachs"
+category = "Landwirtschaft"
+unit = "kg"
+price = 150
+output = 10
+labor = 2
+inputs = {}
+
+[[material]]
+id = "kaffeebohnen"
+name = "Kaffeebohnen"
+category = "Landwirtschaft"
+unit = "kg"
+price = 900
+output = 4
+labor = 2
+inputs = {}
+
+[[material]]
+id = "kakaobohnen"
+name = "Kakaobohnen"
+category = "Landwirtschaft"
+unit = "kg"
+price = 700
+output = 4
+labor = 2
+inputs = {}
+
+[[material]]
+id = "futtermittel"
+name = "Futtermittel"
+category = "Landwirtschaft"
+unit = "kg"
+price = 35
+output = 30
+labor = 2
+inputs = { getreide = 10 }
+
+[[material]]
+id = "milch"
+name = "Rohmilch"
+category = "Landwirtschaft"
+unit = "l"
+price = 60
+output = 20
+labor = 3
+inputs = { futtermittel = 8 }
+
+[[material]]
+id = "eier"
+name = "Eier"
+category = "Landwirtschaft"
+unit = "Stück"
+price = 25
+output = 40
+labor = 3
+inputs = { futtermittel = 10 }
+
+[[material]]
+id = "schlachtvieh"
+name = "Schlachtvieh"
+category = "Landwirtschaft"
+unit = "kg"
+price = 250
+output = 10
+labor = 3
+inputs = { futtermittel = 30 }
+
+[[material]]
+id = "wolle"
+name = "Schafwolle"
+category = "Landwirtschaft"
+unit = "kg"
+price = 300
+output = 6
+labor = 2
+inputs = { futtermittel = 6 }
+
+[[material]]
+id = "fisch_roh"
+name = "Fisch (frisch)"
+category = "Landwirtschaft"
+unit = "kg"
+price = 450
+output = 8
+labor = 3
+inputs = {}
+
+
+# --- Lebensmittel ----------------------------------------
+
+[[material]]
+id = "mehl"
+name = "Mehl"
+category = "Lebensmittel"
+unit = "kg"
+price = 90
+output = 10
+labor = 1
+inputs = { getreide = 12 }
+
+[[material]]
+id = "zucker"
+name = "Zucker"
+category = "Lebensmittel"
+unit = "kg"
+price = 188
+output = 5
+labor = 1
+inputs = { zuckerrueben = 25 }
+
+[[material]]
+id = "speiseoel"
+name = "Speiseöl"
+category = "Lebensmittel"
+unit = "l"
+price = 351
+output = 5
+labor = 1
+inputs = { raps = 20 }
+
+[[material]]
+id = "salz"
+name = "Speisesalz"
+category = "Lebensmittel"
+unit = "kg"
+price = 40
+output = 20
+labor = 2
+inputs = {}
+
+[[material]]
+id = "brot"
+name = "Brot"
+category = "Lebensmittel"
+unit = "Stück"
+price = 250
+output = 20
+labor = 2
+inputs = { mehl = 8 }
+need = "hunger"
+
+[[material]]
+id = "broetchen"
+name = "Brötchen"
+category = "Lebensmittel"
+unit = "Stück"
+price = 40
+output = 100
+labor = 2
+inputs = { mehl = 8 }
+need = "hunger"
+
+[[material]]
+id = "kuchen"
+name = "Kuchen"
+category = "Lebensmittel"
+unit = "Stück"
+price = 450
+output = 10
+labor = 2
+inputs = { mehl = 3, zucker = 2, eier = 10 }
+need = "hunger"
+
+[[material]]
+id = "nudeln"
+name = "Nudeln"
+category = "Lebensmittel"
+unit = "kg"
+price = 180
+output = 10
+labor = 1
+inputs = { mehl = 10, eier = 4 }
+need = "hunger"
+
+[[material]]
+id = "butter"
+name = "Butter"
+category = "Lebensmittel"
+unit = "kg"
+price = 800
+output = 3
+labor = 1
+inputs = { milch = 30 }
+
+[[material]]
+id = "kaese"
+name = "Käse"
+category = "Lebensmittel"
+unit = "kg"
+price = 1100
+output = 4
+labor = 2
+inputs = { milch = 40 }
+
+[[material]]
+id = "joghurt"
+name = "Joghurt"
+category = "Lebensmittel"
+unit = "kg"
+price = 190
+output = 20
+labor = 1
+inputs = { milch = 20, zucker = 1 }
+
+[[material]]
+id = "fleisch"
+name = "Fleisch"
+category = "Lebensmittel"
+unit = "kg"
+price = 900
+output = 8
+labor = 2
+inputs = { schlachtvieh = 10 }
+
+[[material]]
+id = "wurst"
+name = "Wurstwaren"
+category = "Lebensmittel"
+unit = "kg"
+price = 1321
+output = 6
+labor = 2
+inputs = { fleisch = 7, salz = 1 }
+need = "hunger"
+
+[[material]]
+id = "fischkonserve"
+name = "Fischkonserve"
+category = "Lebensmittel"
+unit = "Stück"
+price = 220
+output = 40
+labor = 2
+inputs = { fisch_roh = 8, stahlblech = 1 }
+need = "hunger"
+
+[[material]]
+id = "gemuesekonserve"
+name = "Gemüsekonserve"
+category = "Lebensmittel"
+unit = "Stück"
+price = 150
+output = 40
+labor = 2
+inputs = { gemuese = 12, stahlblech = 1 }
+need = "hunger"
+
+[[material]]
+id = "marmelade"
+name = "Marmelade"
+category = "Lebensmittel"
+unit = "Glas"
+price = 260
+output = 20
+labor = 1
+inputs = { obst = 10, zucker = 6, glas = 4 }
+
+[[material]]
+id = "schokolade"
+name = "Schokolade"
+category = "Lebensmittel"
+unit = "kg"
+price = 1500
+output = 3
+labor = 2
+inputs = { kakaobohnen = 3, zucker = 2, milch = 3 }
+
+[[material]]
+id = "kaffee"
+name = "Kaffee (geröstet)"
+category = "Lebensmittel"
+unit = "kg"
+price = 1400
+output = 3
+labor = 2
+inputs = { kaffeebohnen = 3, strom = 10 }
+
+[[material]]
+id = "pommes"
+name = "Tiefkühl-Pommes"
+category = "Lebensmittel"
+unit = "kg"
+price = 230
+output = 20
+labor = 2
+inputs = { kartoffeln = 25, speiseoel = 1, strom = 10 }
+need = "hunger"
+
+[[material]]
+id = "fertiggericht"
+name = "Fertiggericht"
+category = "Lebensmittel"
+unit = "Stück"
+price = 420
+output = 30
+labor = 2
+inputs = { fleisch = 3, gemuese = 5, nudeln = 4, plastikfolie = 2 }
+need = "hunger"
+
+
+# --- Getränke ----------------------------------------
+
+[[material]]
+id = "bier"
+name = "Bier"
+category = "Getränke"
+unit = "l"
+price = 180
+output = 100
+labor = 2
+inputs = { getreide = 25, hopfen = 1 }
+
+[[material]]
+id = "wein"
+name = "Wein"
+category = "Getränke"
+unit = "l"
+price = 700
+output = 20
+labor = 3
+inputs = { trauben = 30 }
+
+[[material]]
+id = "mineralwasser"
+name = "Mineralwasser"
+category = "Getränke"
+unit = "l"
+price = 25
+output = 200
+labor = 1
+inputs = { strom = 10 }
+
+[[material]]
+id = "limonade"
+name = "Limonade"
+category = "Getränke"
+unit = "l"
+price = 90
+output = 100
+labor = 1
+inputs = { zucker = 8, mineralwasser = 90 }
+
+[[material]]
+id = "fruchtsaft"
+name = "Fruchtsaft"
+category = "Getränke"
+unit = "l"
+price = 281
+output = 50
+labor = 1
+inputs = { obst = 70 }
+
+[[material]]
+id = "spirituosen"
+name = "Spirituosen"
+category = "Getränke"
+unit = "l"
+price = 1600
+output = 10
+labor = 2
+inputs = { getreide = 60 }
+
+
+# --- Energie ----------------------------------------
+
+[[material]]
+id = "strom"
+name = "Strom"
+category = "Energie"
+unit = "kWh"
+price = 30
+output = 100
+labor = 2
+inputs = {}
+need = "energie"
+
+[[material]]
+id = "kohle"
+name = "Steinkohle"
+category = "Energie"
+unit = "kg"
+price = 45
+output = 100
+labor = 3
+inputs = {}
+
+[[material]]
+id = "erdoel"
+name = "Rohöl"
+category = "Energie"
+unit = "l"
+price = 70
+output = 100
+labor = 3
+inputs = {}
+
+[[material]]
+id = "erdgas"
+name = "Erdgas"
+category = "Energie"
+unit = "m3"
+price = 60
+output = 100
+labor = 3
+inputs = {}
+
+[[material]]
+id = "benzin"
+name = "Benzin"
+category = "Energie"
+unit = "l"
+price = 170
+output = 60
+labor = 2
+inputs = { erdoel = 100 }
+
+[[material]]
+id = "diesel"
+name = "Diesel"
+category = "Energie"
+unit = "l"
+price = 160
+output = 60
+labor = 2
+inputs = { erdoel = 100 }
+
+[[material]]
+id = "heizoel"
+name = "Heizöl"
+category = "Energie"
+unit = "l"
+price = 120
+output = 60
+labor = 2
+inputs = { erdoel = 70 }
+
+[[material]]
+id = "brennholz"
+name = "Brennholz"
+category = "Energie"
+unit = "kg"
+price = 25
+output = 100
+labor = 2
+inputs = { holz = 100 }
+
+[[material]]
+id = "pellets"
+name = "Holzpellets"
+category = "Energie"
+unit = "kg"
+price = 40
+output = 100
+labor = 2
+inputs = { holz = 140, strom = 20 }
+
+
+# --- Rohstoffe ----------------------------------------
+
+[[material]]
+id = "eisenerz"
+name = "Eisenerz"
+category = "Rohstoffe"
+unit = "kg"
+price = 30
+output = 200
+labor = 3
+inputs = {}
+
+[[material]]
+id = "kupfererz"
+name = "Kupfererz"
+category = "Rohstoffe"
+unit = "kg"
+price = 120
+output = 100
+labor = 3
+inputs = {}
+
+[[material]]
+id = "bauxit"
+name = "Bauxit"
+category = "Rohstoffe"
+unit = "kg"
+price = 40
+output = 200
+labor = 3
+inputs = {}
+
+[[material]]
+id = "zinnerz"
+name = "Zinnerz"
+category = "Rohstoffe"
+unit = "kg"
+price = 400
+output = 50
+labor = 3
+inputs = {}
+
+[[material]]
+id = "silber_erz"
+name = "Silbererz"
+category = "Rohstoffe"
+unit = "kg"
+price = 900
+output = 20
+labor = 3
+inputs = {}
+
+[[material]]
+id = "sand"
+name = "Sand"
+category = "Rohstoffe"
+unit = "kg"
+price = 8
+output = 500
+labor = 2
+inputs = {}
+
+[[material]]
+id = "kies"
+name = "Kies"
+category = "Rohstoffe"
+unit = "kg"
+price = 10
+output = 500
+labor = 2
+inputs = {}
+
+[[material]]
+id = "kalkstein"
+name = "Kalkstein"
+category = "Rohstoffe"
+unit = "kg"
+price = 12
+output = 400
+labor = 2
+inputs = {}
+
+[[material]]
+id = "ton"
+name = "Ton"
+category = "Rohstoffe"
+unit = "kg"
+price = 15
+output = 300
+labor = 2
+inputs = {}
+
+[[material]]
+id = "holz"
+name = "Rundholz"
+category = "Rohstoffe"
+unit = "kg"
+price = 18
+output = 200
+labor = 3
+inputs = {}
+
+[[material]]
+id = "lithium"
+name = "Lithium"
+category = "Rohstoffe"
+unit = "kg"
+price = 4500
+output = 5
+labor = 3
+inputs = {}
+
+[[material]]
+id = "seltene_erden"
+name = "Seltene Erden"
+category = "Rohstoffe"
+unit = "kg"
+price = 9000
+output = 2
+labor = 3
+inputs = {}
+
+
+# --- Metall ----------------------------------------
+
+[[material]]
+id = "stahl"
+name = "Stahl"
+category = "Metall"
+unit = "kg"
+price = 90
+output = 80
+labor = 3
+inputs = { eisenerz = 100, kohle = 20 }
+
+[[material]]
+id = "stahlblech"
+name = "Stahlblech"
+category = "Metall"
+unit = "Stück"
+price = 150
+output = 30
+labor = 2
+inputs = { stahl = 20, strom = 10 }
+
+[[material]]
+id = "stahlrohr"
+name = "Stahlrohr"
+category = "Metall"
+unit = "m"
+price = 300
+output = 20
+labor = 2
+inputs = { stahl = 30, strom = 10 }
+
+[[material]]
+id = "draht"
+name = "Stahldraht"
+category = "Metall"
+unit = "kg"
+price = 130
+output = 40
+labor = 2
+inputs = { stahl = 42, strom = 5 }
+
+[[material]]
+id = "schrauben"
+name = "Schrauben"
+category = "Metall"
+unit = "100 Stück"
+price = 180
+output = 100
+labor = 2
+inputs = { stahl = 30, strom = 10 }
+
+[[material]]
+id = "kupfer"
+name = "Kupfer"
+category = "Metall"
+unit = "kg"
+price = 700
+output = 30
+labor = 3
+inputs = { kupfererz = 100, strom = 60 }
+
+[[material]]
+id = "kupferkabel"
+name = "Kupferkabel"
+category = "Metall"
+unit = "m"
+price = 146
+output = 100
+labor = 2
+inputs = { kupfer = 15, plastik = 5 }
+
+[[material]]
+id = "aluminium"
+name = "Aluminium"
+category = "Metall"
+unit = "kg"
+price = 351
+output = 50
+labor = 3
+inputs = { bauxit = 200, strom = 200 }
+
+[[material]]
+id = "zinn"
+name = "Zinn"
+category = "Metall"
+unit = "kg"
+price = 6226
+output = 5
+labor = 3
+inputs = { zinnerz = 60, strom = 30 }
+
+[[material]]
+id = "bronze"
+name = "Bronze"
+category = "Metall"
+unit = "kg"
+price = 2257
+output = 10
+labor = 3
+inputs = { kupfer = 8, zinn = 2 }
+
+[[material]]
+id = "messing"
+name = "Messing"
+category = "Metall"
+unit = "kg"
+price = 2948
+output = 10
+labor = 3
+inputs = { kupfer = 7, zinn = 3 }
+
+[[material]]
+id = "silber"
+name = "Silber"
+category = "Metall"
+unit = "kg"
+price = 80000
+output = 1
+labor = 4
+inputs = { silber_erz = 60, strom = 100 }
+
+[[material]]
+id = "werkzeugstahl"
+name = "Werkzeugstahl"
+category = "Metall"
+unit = "kg"
+price = 676
+output = 20
+labor = 3
+inputs = { stahl = 20, seltene_erden = 1 }
+
+
+# --- Holz und Papier ----------------------------------------
+
+[[material]]
+id = "bretter"
+name = "Bretter"
+category = "Holz und Papier"
+unit = "Stück"
+price = 220
+output = 50
+labor = 2
+inputs = { holz = 300, strom = 20 }
+
+[[material]]
+id = "spanplatte"
+name = "Spanplatte"
+category = "Holz und Papier"
+unit = "Stück"
+price = 500
+output = 20
+labor = 2
+inputs = { holz = 300, leim = 5, strom = 20 }
+
+[[material]]
+id = "leim"
+name = "Leim"
+category = "Holz und Papier"
+unit = "kg"
+price = 240
+output = 10
+labor = 1
+inputs = { kunststoffgranulat = 6 }
+
+[[material]]
+id = "zellstoff"
+name = "Zellstoff"
+category = "Holz und Papier"
+unit = "kg"
+price = 110
+output = 50
+labor = 2
+inputs = { holz = 150, strom = 50 }
+
+[[material]]
+id = "papier"
+name = "Papier"
+category = "Holz und Papier"
+unit = "Ries"
+price = 550
+output = 10
+labor = 2
+inputs = { zellstoff = 6, strom = 10 }
+
+[[material]]
+id = "pappe"
+name = "Pappe"
+category = "Holz und Papier"
+unit = "kg"
+price = 87
+output = 100
+labor = 2
+inputs = { zellstoff = 60, strom = 10 }
+
+[[material]]
+id = "druckfarbe"
+name = "Druckfarbe"
+category = "Holz und Papier"
+unit = "kg"
+price = 500
+output = 10
+labor = 1
+inputs = { chemikalien = 8 }
+
+[[material]]
+id = "buch"
+name = "Buch"
+category = "Holz und Papier"
+unit = "Stück"
+price = 1400
+output = 20
+labor = 3
+inputs = { papier = 2, druckfarbe = 1, leim = 1 }
+
+[[material]]
+id = "zeitung"
+name = "Zeitung"
+category = "Holz und Papier"
+unit = "Stück"
+price = 180
+output = 100
+labor = 2
+inputs = { papier = 1, druckfarbe = 1 }
+need = "freizeit"
+
+
+# --- Chemie und Kunststoff ----------------------------------------
+
+[[material]]
+id = "chemikalien"
+name = "Grundchemikalien"
+category = "Chemie und Kunststoff"
+unit = "kg"
+price = 120
+output = 100
+labor = 3
+inputs = { erdoel = 60, strom = 50 }
+
+[[material]]
+id = "kunststoffgranulat"
+name = "Kunststoffgranulat"
+category = "Chemie und Kunststoff"
+unit = "kg"
+price = 140
+output = 100
+labor = 3
+inputs = { erdoel = 100, strom = 50 }
+
+[[material]]
+id = "plastik"
+name = "Kunststoffteile"
+category = "Chemie und Kunststoff"
+unit = "kg"
+price = 220
+output = 50
+labor = 2
+inputs = { kunststoffgranulat = 50, strom = 30 }
+
+[[material]]
+id = "plastikfolie"
+name = "Kunststofffolie"
+category = "Chemie und Kunststoff"
+unit = "kg"
+price = 210
+output = 50
+labor = 2
+inputs = { kunststoffgranulat = 50, strom = 20 }
+
+[[material]]
+id = "gummi"
+name = "Gummi"
+category = "Chemie und Kunststoff"
+unit = "kg"
+price = 260
+output = 40
+labor = 3
+inputs = { erdoel = 40, chemikalien = 5 }
+
+[[material]]
+id = "reifen"
+name = "Autoreifen"
+category = "Chemie und Kunststoff"
+unit = "Stück"
+price = 6500
+output = 10
+labor = 3
+inputs = { gummi = 50, draht = 5 }
+
+[[material]]
+id = "lack"
+name = "Lack"
+category = "Chemie und Kunststoff"
+unit = "l"
+price = 650
+output = 20
+labor = 2
+inputs = { chemikalien = 12 }
+
+[[material]]
+id = "farbe"
+name = "Wandfarbe"
+category = "Chemie und Kunststoff"
+unit = "l"
+price = 450
+output = 20
+labor = 2
+inputs = { chemikalien = 8, kalkstein = 10 }
+
+[[material]]
+id = "duenger"
+name = "Dünger"
+category = "Chemie und Kunststoff"
+unit = "kg"
+price = 80
+output = 100
+labor = 2
+inputs = { chemikalien = 50, erdgas = 10 }
+
+[[material]]
+id = "pflanzenschutz"
+name = "Pflanzenschutzmittel"
+category = "Chemie und Kunststoff"
+unit = "l"
+price = 1200
+output = 10
+labor = 2
+inputs = { chemikalien = 12 }
+
+[[material]]
+id = "seife"
+name = "Seife"
+category = "Chemie und Kunststoff"
+unit = "Stück"
+price = 120
+output = 100
+labor = 1
+inputs = { speiseoel = 10, chemikalien = 3 }
+
+[[material]]
+id = "waschmittel"
+name = "Waschmittel"
+category = "Chemie und Kunststoff"
+unit = "kg"
+price = 350
+output = 50
+labor = 1
+inputs = { chemikalien = 20, seife = 10 }
+
+[[material]]
+id = "kosmetik"
+name = "Kosmetika"
+category = "Chemie und Kunststoff"
+unit = "Stück"
+price = 800
+output = 50
+labor = 2
+inputs = { chemikalien = 5, speiseoel = 5, plastik = 3 }
+
+
+# --- Bau ----------------------------------------
+
+[[material]]
+id = "glas"
+name = "Glas"
+category = "Bau"
+unit = "kg"
+price = 70
+output = 100
+labor = 2
+inputs = { sand = 110, strom = 50 }
+
+[[material]]
+id = "glasflasche"
+name = "Glasflasche"
+category = "Bau"
+unit = "Stück"
+price = 60
+output = 100
+labor = 2
+inputs = { glas = 35, strom = 10 }
+
+[[material]]
+id = "fensterglas"
+name = "Fensterglas"
+category = "Bau"
+unit = "m2"
+price = 900
+output = 10
+labor = 2
+inputs = { glas = 25, strom = 20 }
+
+[[material]]
+id = "zement"
+name = "Zement"
+category = "Bau"
+unit = "kg"
+price = 24
+output = 300
+labor = 2
+inputs = { kalkstein = 300, ton = 50, kohle = 30 }
+
+[[material]]
+id = "beton"
+name = "Beton"
+category = "Bau"
+unit = "m3"
+price = 11000
+output = 5
+labor = 3
+inputs = { zement = 300, kies = 1500, sand = 800 }
+
+[[material]]
+id = "ziegel"
+name = "Ziegel"
+category = "Bau"
+unit = "Stück"
+price = 55
+output = 200
+labor = 2
+inputs = { ton = 400, strom = 100 }
+
+[[material]]
+id = "fliesen"
+name = "Fliesen"
+category = "Bau"
+unit = "m2"
+price = 1800
+output = 10
+labor = 2
+inputs = { ton = 25, strom = 30 }
+
+[[material]]
+id = "daemmung"
+name = "Dämmstoff"
+category = "Bau"
+unit = "m2"
+price = 650
+output = 20
+labor = 2
+inputs = { glas = 15, strom = 30 }
+
+[[material]]
+id = "dachziegel"
+name = "Dachziegel"
+category = "Bau"
+unit = "Stück"
+price = 120
+output = 100
+labor = 2
+inputs = { ton = 250, strom = 80 }
+
+[[material]]
+id = "fenster"
+name = "Fenster"
+category = "Bau"
+unit = "Stück"
+price = 18000
+output = 5
+labor = 3
+inputs = { fensterglas = 2, bretter = 8, schrauben = 1 }
+
+[[material]]
+id = "tuer"
+name = "Tür"
+category = "Bau"
+unit = "Stück"
+price = 9000
+output = 5
+labor = 3
+inputs = { bretter = 10, schrauben = 1, lack = 1 }
+
+
+# --- Textil ----------------------------------------
+
+[[material]]
+id = "garn"
+name = "Garn"
+category = "Textil"
+unit = "kg"
+price = 450
+output = 10
+labor = 2
+inputs = { baumwolle = 10, strom = 30 }
+
+[[material]]
+id = "stoff"
+name = "Stoff"
+category = "Textil"
+unit = "m"
+price = 520
+output = 20
+labor = 2
+inputs = { garn = 5, strom = 40 }
+
+[[material]]
+id = "leinen"
+name = "Leinenstoff"
+category = "Textil"
+unit = "m"
+price = 700
+output = 10
+labor = 2
+inputs = { flachs = 12, strom = 40 }
+
+[[material]]
+id = "wollstoff"
+name = "Wollstoff"
+category = "Textil"
+unit = "m"
+price = 950
+output = 10
+labor = 2
+inputs = { wolle = 6, strom = 40 }
+
+[[material]]
+id = "leder"
+name = "Leder"
+category = "Textil"
+unit = "m2"
+price = 1800
+output = 10
+labor = 3
+inputs = { schlachtvieh = 20, chemikalien = 3 }
+
+[[material]]
+id = "kleidung"
+name = "Kleidung"
+category = "Textil"
+unit = "Stück"
+price = 2500
+output = 2
+labor = 3
+inputs = { strom = 5 }
+need = "kleidung"
+
+[[material]]
+id = "tshirt"
+name = "T-Shirt"
+category = "Textil"
+unit = "Stück"
+price = 1200
+output = 10
+labor = 2
+inputs = { stoff = 15, strom = 5 }
+need = "kleidung"
+
+[[material]]
+id = "jeans"
+name = "Jeans"
+category = "Textil"
+unit = "Stück"
+price = 3500
+output = 5
+labor = 3
+inputs = { stoff = 20, schrauben = 1 }
+need = "kleidung"
+
+[[material]]
+id = "mantel"
+name = "Wintermantel"
+category = "Textil"
+unit = "Stück"
+price = 8500
+output = 2
+labor = 3
+inputs = { wollstoff = 10, garn = 1 }
+need = "kleidung"
+
+[[material]]
+id = "schuhe"
+name = "Schuhe"
+category = "Textil"
+unit = "Paar"
+price = 5500
+output = 4
+labor = 3
+inputs = { leder = 4, gummi = 2 }
+need = "kleidung"
+
+[[material]]
+id = "teppich"
+name = "Teppich"
+category = "Textil"
+unit = "m2"
+price = 2800
+output = 5
+labor = 3
+inputs = { wollstoff = 5, gummi = 1 }
+
+
+# --- Elektronik ----------------------------------------
+
+[[material]]
+id = "silizium"
+name = "Silizium"
+category = "Elektronik"
+unit = "kg"
+price = 2500
+output = 10
+labor = 3
+inputs = { sand = 400, strom = 300 }
+
+[[material]]
+id = "chip"
+name = "Mikrochip"
+category = "Elektronik"
+unit = "Stück"
+price = 4500
+output = 50
+labor = 4
+inputs = { silizium = 1, seltene_erden = 1, strom = 200 }
+
+[[material]]
+id = "platine"
+name = "Leiterplatte"
+category = "Elektronik"
+unit = "Stück"
+price = 900
+output = 50
+labor = 3
+inputs = { kupfer = 2, plastik = 4, strom = 20 }
+
+[[material]]
+id = "akku"
+name = "Akku"
+category = "Elektronik"
+unit = "Stück"
+price = 3800
+output = 20
+labor = 3
+inputs = { lithium = 1, aluminium = 2, plastik = 2 }
+
+[[material]]
+id = "display"
+name = "Display"
+category = "Elektronik"
+unit = "Stück"
+price = 6500
+output = 20
+labor = 3
+inputs = { glas = 5, chip = 1, plastik = 2 }
+
+[[material]]
+id = "elektromotor"
+name = "Elektromotor"
+category = "Elektronik"
+unit = "Stück"
+price = 7500
+output = 10
+labor = 3
+inputs = { kupfer = 6, stahl = 8, draht = 2 }
+
+[[material]]
+id = "led_lampe"
+name = "LED-Lampe"
+category = "Elektronik"
+unit = "Stück"
+price = 400
+output = 100
+labor = 2
+inputs = { chip = 2, plastik = 2, glas = 1 }
+
+[[material]]
+id = "stromkabel"
+name = "Stromkabel"
+category = "Elektronik"
+unit = "Stück"
+price = 350
+output = 100
+labor = 1
+inputs = { kupferkabel = 2, plastik = 1 }
+
+[[material]]
+id = "handy"
+name = "Smartphone"
+category = "Elektronik"
+unit = "Stück"
+price = 38000
+output = 5
+labor = 4
+inputs = { chip = 2, display = 1, akku = 1, platine = 1, aluminium = 1 }
+
+[[material]]
+id = "computer"
+name = "Computer"
+category = "Elektronik"
+unit = "Stück"
+price = 62000
+output = 5
+labor = 4
+inputs = { chip = 4, platine = 2, display = 1, plastik = 5, stromkabel = 1 }
+
+[[material]]
+id = "fernseher"
+name = "Fernseher"
+category = "Elektronik"
+unit = "Stück"
+price = 42000
+output = 5
+labor = 4
+inputs = { display = 3, platine = 2, plastik = 5, stromkabel = 1 }
+
+[[material]]
+id = "router"
+name = "Netzwerk-Router"
+category = "Elektronik"
+unit = "Stück"
+price = 7500
+output = 10
+labor = 3
+inputs = { chip = 2, platine = 1, plastik = 2, stromkabel = 1 }
+
+[[material]]
+id = "solarpanel"
+name = "Solarpanel"
+category = "Elektronik"
+unit = "Stück"
+price = 28000
+output = 5
+labor = 4
+inputs = { silizium = 8, glas = 15, aluminium = 4 }
+
+
+# --- Maschinen und Fahrzeuge ----------------------------------------
+
+[[material]]
+id = "werkzeug"
+name = "Handwerkzeug"
+category = "Maschinen"
+unit = "Stück"
+price = 1800
+output = 20
+labor = 2
+inputs = { werkzeugstahl = 2, plastik = 1 }
+
+[[material]]
+id = "motor"
+name = "Verbrennungsmotor"
+category = "Maschinen"
+unit = "Stück"
+price = 120000
+output = 1
+labor = 4
+inputs = { stahl = 130, aluminium = 20, schrauben = 4, benzin = 10 }
+
+[[material]]
+id = "pumpe"
+name = "Pumpe"
+category = "Maschinen"
+unit = "Stück"
+price = 18000
+output = 5
+labor = 3
+inputs = { elektromotor = 1, stahl = 6, gummi = 1 }
+
+[[material]]
+id = "getriebe"
+name = "Getriebe"
+category = "Maschinen"
+unit = "Stück"
+price = 65000
+output = 2
+labor = 4
+inputs = { stahl = 100, schrauben = 3, werkzeugstahl = 5 }
+
+[[material]]
+id = "werkzeugmaschine"
+name = "Werkzeugmaschine"
+category = "Maschinen"
+unit = "Stück"
+price = 350000
+output = 1
+labor = 5
+inputs = { stahl = 600, elektromotor = 2, chip = 2, werkzeugstahl = 20 }
+
+[[material]]
+id = "traktor"
+name = "Traktor"
+category = "Fahrzeuge"
+unit = "Stück"
+price = 4800000
+output = 1
+labor = 6
+inputs = { motor = 1, getriebe = 1, stahlblech = 30, reifen = 4 }
+
+[[material]]
+id = "fahrrad"
+name = "Fahrrad"
+category = "Fahrzeuge"
+unit = "Stück"
+price = 38000
+output = 3
+labor = 3
+inputs = { stahlrohr = 5, reifen = 2, schrauben = 1, lack = 1 }
+
+[[material]]
+id = "auto"
+name = "Auto"
+category = "Fahrzeuge"
+unit = "Stück"
+price = 1900000
+output = 1
+labor = 8
+inputs = { motor = 1, getriebe = 1, stahlblech = 40, reifen = 4, fensterglas = 6, computer = 1, lack = 5 }
+
+[[material]]
+id = "elektroauto"
+name = "Elektroauto"
+category = "Fahrzeuge"
+unit = "Stück"
+price = 2900000
+output = 1
+labor = 8
+inputs = { elektromotor = 1, akku = 60, stahlblech = 40, reifen = 4, fensterglas = 6, computer = 1, lack = 5 }
+
+[[material]]
+id = "lkw"
+name = "Lastwagen"
+category = "Fahrzeuge"
+unit = "Stück"
+price = 6500000
+output = 1
+labor = 9
+inputs = { motor = 2, getriebe = 1, stahlblech = 80, reifen = 6, fensterglas = 4, lack = 8 }
+
+
+# --- Haushalt ----------------------------------------
+
+[[material]]
+id = "tisch"
+name = "Tisch"
+category = "Haushalt"
+unit = "Stück"
+price = 12000
+output = 4
+labor = 2
+inputs = { bretter = 6, schrauben = 1, lack = 1 }
+
+[[material]]
+id = "stuhl"
+name = "Stuhl"
+category = "Haushalt"
+unit = "Stück"
+price = 5500
+output = 8
+labor = 2
+inputs = { bretter = 3, schrauben = 1, lack = 1 }
+
+[[material]]
+id = "matratze"
+name = "Matratze"
+category = "Haushalt"
+unit = "Stück"
+price = 20000
+output = 3
+labor = 3
+inputs = { stoff = 10, wolle = 5, plastik = 3 }
+
+[[material]]
+id = "bett"
+name = "Bett"
+category = "Haushalt"
+unit = "Stück"
+price = 28000
+output = 2
+labor = 3
+inputs = { bretter = 12, matratze = 1, schrauben = 1 }
+
+[[material]]
+id = "schrank"
+name = "Schrank"
+category = "Haushalt"
+unit = "Stück"
+price = 25000
+output = 2
+labor = 3
+inputs = { spanplatte = 8, schrauben = 2, lack = 2 }
+
+[[material]]
+id = "geschirr"
+name = "Geschirr-Set"
+category = "Haushalt"
+unit = "Stück"
+price = 4000
+output = 10
+labor = 2
+inputs = { ton = 30, strom = 100 }
+
+[[material]]
+id = "besteck"
+name = "Besteck-Set"
+category = "Haushalt"
+unit = "Stück"
+price = 3500
+output = 10
+labor = 2
+inputs = { stahl = 3, strom = 10 }
+
+[[material]]
+id = "toepfe"
+name = "Kochtopf-Set"
+category = "Haushalt"
+unit = "Stück"
+price = 6500
+output = 5
+labor = 2
+inputs = { stahl = 5, aluminium = 2 }
+
+[[material]]
+id = "waschmaschine"
+name = "Waschmaschine"
+category = "Haushalt"
+unit = "Stück"
+price = 48000
+output = 2
+labor = 4
+inputs = { elektromotor = 1, stahlblech = 6, platine = 1, plastik = 3 }
+
+[[material]]
+id = "kuehlschrank"
+name = "Kühlschrank"
+category = "Haushalt"
+unit = "Stück"
+price = 52000
+output = 2
+labor = 4
+inputs = { stahlblech = 8, platine = 1, daemmung = 3, pumpe = 1 }
+
+[[material]]
+id = "herd"
+name = "Elektroherd"
+category = "Haushalt"
+unit = "Stück"
+price = 38000
+output = 2
+labor = 4
+inputs = { stahlblech = 6, kupferkabel = 5, platine = 1 }
+
+[[material]]
+id = "lampe"
+name = "Lampe"
+category = "Haushalt"
+unit = "Stück"
+price = 2800
+output = 20
+labor = 2
+inputs = { led_lampe = 1, plastik = 1, stromkabel = 1 }
+
+
+# --- Medizin ----------------------------------------
+
+[[material]]
+id = "medikament"
+name = "Medikament"
+category = "Medizin"
+unit = "Packung"
+price = 1200
+output = 100
+labor = 3
+inputs = { chemikalien = 20, plastik = 5 }
+
+[[material]]
+id = "verbandstoff"
+name = "Verbandsmaterial"
+category = "Medizin"
+unit = "Packung"
+price = 500
+output = 100
+labor = 2
+inputs = { baumwolle = 8, plastikfolie = 2 }
+
+[[material]]
+id = "impfstoff"
+name = "Impfstoff"
+category = "Medizin"
+unit = "Dosis"
+price = 2500
+output = 100
+labor = 4
+inputs = { chemikalien = 40, glas = 2 }
+
+[[material]]
+id = "rollstuhl"
+name = "Rollstuhl"
+category = "Medizin"
+unit = "Stück"
+price = 45000
+output = 2
+labor = 4
+inputs = { stahlrohr = 6, reifen = 2, stoff = 3 }
+
+
+# --- Freizeit ----------------------------------------
+
+[[material]]
+id = "kinokarte"
+name = "Kinokarte"
+category = "Freizeit"
+unit = "Stück"
+price = 900
+output = 40
+labor = 2
+inputs = { strom = 20 }
+need = "freizeit"
+
+[[material]]
+id = "spielzeug"
+name = "Spielzeug"
+category = "Freizeit"
+unit = "Stück"
+price = 1800
+output = 30
+labor = 2
+inputs = { plastik = 3, holz = 1 }
+need = "freizeit"
+
+[[material]]
+id = "brettspiel"
+name = "Brettspiel"
+category = "Freizeit"
+unit = "Stück"
+price = 2400
+output = 20
+labor = 2
+inputs = { pappe = 3, plastik = 1, papier = 1 }
+need = "freizeit"
+
+[[material]]
+id = "videospiel"
+name = "Videospiel"
+category = "Freizeit"
+unit = "Stück"
+price = 5500
+output = 50
+labor = 4
+inputs = { chip = 1, plastik = 1 }
+need = "freizeit"
+
+[[material]]
+id = "fussball"
+name = "Fußball"
+category = "Freizeit"
+unit = "Stück"
+price = 2200
+output = 20
+labor = 2
+inputs = { leder = 1, gummi = 1 }
+need = "freizeit"
+
+[[material]]
+id = "musikinstrument"
+name = "Gitarre"
+category = "Freizeit"
+unit = "Stück"
+price = 32000
+output = 2
+labor = 4
+inputs = { bretter = 5, draht = 1, lack = 1 }
+need = "freizeit"
+
+[[material]]
+id = "fahrkarte"
+name = "Fahrkarte (Nahverkehr)"
+category = "Freizeit"
+unit = "Stück"
+price = 350
+output = 200
+labor = 1
+inputs = { diesel = 5 }
+
+
+# --- Dienstleistung ----------------------------------------
+
+[[material]]
+id = "reparatur"
+name = "Reparaturstunde"
+category = "Dienstleistung"
+unit = "Stunde"
+price = 3500
+output = 1
+labor = 1
+inputs = {}
+
+[[material]]
+id = "transport"
+name = "Frachttransport"
+category = "Dienstleistung"
+unit = "tkm"
+price = 25
+output = 100
+labor = 2
+inputs = { diesel = 5 }
+
+[[material]]
+id = "lagerplatz"
+name = "Lagerplatz (Palette/Tag)"
+category = "Dienstleistung"
+unit = "Tag"
+price = 120
+output = 50
+labor = 1
+inputs = { strom = 5 }
+
+[[material]]
+id = "reinigung"
+name = "Gebäudereinigung"
+category = "Dienstleistung"
+unit = "Stunde"
+price = 2800
+output = 1
+labor = 1
+inputs = { waschmittel = 1 }
+
+[[material]]
+id = "software"
+name = "Software-Lizenz"
+category = "Dienstleistung"
+unit = "Lizenz"
+price = 9000
+output = 10
+labor = 4
+inputs = {}
+
+[[material]]
+id = "werbung"
+name = "Werbekampagne"
+category = "Dienstleistung"
+unit = "Stück"
+price = 150000
+output = 1
+labor = 5
+inputs = { papier = 20 }
+
+[[material]]
+id = "verpackung"
+name = "Verpackung"
+category = "Dienstleistung"
+unit = "Stück"
+price = 80
+output = 200
+labor = 1
+inputs = { pappe = 20, plastikfolie = 2 }
+

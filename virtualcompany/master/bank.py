@@ -523,6 +523,41 @@ class Bank:
         return self.request(kind, account, account, amount, term_days, tick=tick, assets=0, income_day=0,
                             node=self.world.owners.get(account), purpose="Eingriff der Leitstelle", force=True)
 
+    # --- Schnittstelle für Gericht/Insolvenz (master/insolvency.py) ---------------------------
+    def debt(self, account: str) -> int:
+        """Offene Schulden eines Kontos bei der Bank (Cent)."""
+        with self._lock:
+            return self._debt(account)
+
+    def grant_loan(self, account: str, amount: int, *, tick: int, purpose: str = "", borrower: Any = None) -> int:
+        """Firmengründung: Kredit auf ein Firmenkonto ohne Stadt-Bonitätsprüfung der Gründer, aber zum Leitzins.
+        Gibt den bewilligten Betrag zurück (0 = abgelehnt)."""
+        try:
+            res = self.request(KIND_FIRM, account, account, int(amount), 30, tick=tick, assets=0, income_day=0,
+                               node=self.world.owners.get(account), purpose=purpose or "Firmengründung", force=True)
+        except (ValueError, KeyError):
+            return 0
+        return int(res.get("amount", 0)) if res.get("approved") else 0
+
+    def settle_on_insolvency(self, account: str, estate: int, tick: int) -> int:
+        """Aus der Masse bedienen: zahlt bis zur Höhe der Schulden an die Bank, schreibt den Rest ab."""
+        paid = 0
+        with self._lock:
+            for loan in [l for l in self.loans.values() if l.is_open and l.borrower == account]:
+                pay = min(max(0, estate - paid), loan.outstanding)
+                if pay > 0:
+                    self.ledger.transfer(account, SYSTEM_BANK, pay, "loan_recovery",
+                                         f"Insolvenzmasse Kredit #{loan.id}", tick)
+                    self.counters["recovered"] += pay
+                    self.counters["destroyed"] += pay
+                    paid += pay
+                loan.written_off = loan.outstanding - pay
+                loan.outstanding = 0
+                loan.status = "ausgefallen"
+                self.counters["written_off"] += loan.written_off
+            self._dirty = True
+        return paid
+
     # --- Eingriffe der Leitstelle ------------------------------------------------------
     def set_rate(self, rate: float | None, tick: int | None = None) -> dict[str, Any]:
         """Leitzins von Hand festsetzen (rate=None gibt ihn an den Bankchef zurück)."""

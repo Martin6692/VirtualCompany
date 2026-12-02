@@ -156,6 +156,24 @@ class LaborMarket:
             self._dirty = self._dirty or n > 0
         return n
 
+    def release_firm(self, firm: str) -> list[Contract]:
+        """Insolvenz: Stellen streichen und alle Beschäftigten entlassen (sie werden arbeitslos und
+        bewerben sich über den Arbeitsmarkt neu). Gibt die beendeten Verträge zurück."""
+        with self._lock:
+            self.openings.pop(firm, None)
+            ended = [c for c in self.contracts.values() if c.firm == firm]
+            for c in ended:
+                del self.contracts[c.key]
+            self.stats["fired"] += len(ended)
+            self.production._workforce.pop(firm, None)
+            self._dirty = True
+            self.save()
+            return ended
+
+    def arrears(self, firm: str) -> int:
+        """Anzahl der Beschäftigten, denen die Firma Lohn schuldet."""
+        return sum(1 for c in self.contracts.values() if c.firm == firm and c.arrears > 0)
+
     # --- Auswertung ------------------------------------------------------------
     def employees(self, firm: str) -> int:
         return sum(1 for c in self.contracts.values() if c.firm == firm)

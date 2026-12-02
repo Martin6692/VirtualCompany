@@ -26,6 +26,8 @@ from virtualcompany.nodes.base import NodeBase, eur
 
 log = logging.getLogger(__name__)
 BATCH_KEEP_TICKS = 4
+FOUND_CHANCE = 0.25       # Chance je Stadt und Prüfung (alle 24 Ticks), dass ein Bürger eine Firma gründen will
+FOUND_MIN_SAVINGS = 0.2   # Anteil des Startkapitals, den der Gründer mindestens selbst mitbringt
 
 
 class CityState:
@@ -54,6 +56,9 @@ class CityNode(NodeBase):
             st.social.llm = llm
         if not self.cities:
             raise ValueError(f"In der Konfiguration gibt es keine Stadt für den Knoten '{node_id}'")
+        self.vacancies: list[dict[str, Any]] = []     # freie Firmenplätze (Insolvenz), vom Master gemeldet
+        self.min_capital = 0
+        self._found_next = 0                           # frühester Tick der nächsten Gründungsüberlegung
         if state:
             self.load_state(state)
 
@@ -91,6 +96,46 @@ class CityNode(NodeBase):
             self._social_step(st)
             for oid in [o for o, (t, _) in st.batches.items() if self.tick - t > BATCH_KEEP_TICKS]:
                 del st.batches[oid]
+        self._maybe_found()
+
+    # --- Neugründung nach Insolvenz --------------------------------------------
+    def on_vacancy(self, data: dict[str, Any]) -> None:
+        self.vacancies = list(data.get("slots", []))
+        self.min_capital = int(data.get("min_capital", 0))
+
+    def _maybe_found(self) -> None:
+        """Ein Bürger mit Idee (ein Gut, das am Markt fehlt) und Kredit-Bereitschaft gründet im freien Platz.
+        Er bringt Ersparnisse mit; den Rest bittet er als Kredit an (ohne Bank gibt es keinen: dann zählt
+        nur, was er selbst hat)."""
+        if not self.vacancies or self.tick < self._found_next or self.min_capital <= 0:
+            return
+        self._found_next = self.tick + 24
+        for st in self.cities.values():
+            e = st.engine
+            if e.rng.random() > FOUND_CHANCE or not e.citizens:
+                continue
+            founder = max(e.rng.sample(e.citizens, min(8, len(e.citizens))), key=lambda c: c.cash)
+            savings = int(founder.cash * 0.9)
+            if savings < self.min_capital * FOUND_MIN_SAVINGS:
+                continue
+            wanted = [g for g in self.config.goods.values() if g.need]
+            missing = [g for g in wanted if not (self.market.get(g.id) or {}).get("best_ask")] or wanted
+            if not missing:
+                continue
+            good = e.rng.choice(missing)
+            founder.cash -= savings
+            loan = max(0, self.min_capital - savings)
+            surname = founder.name.split()[-1]
+
+            def done(res: dict[str, Any], c=founder, amount=savings, who=founder.name, what=good.name) -> None:
+                if res.get("ok"):
+                    self.vacancies = [v for v in self.vacancies if v.get("firm") != res.get("firm")]
+                    self.log(f"{who} gründet eine Firma ({what}), Platz {res.get('firm')}")
+                else:
+                    c.cash += amount            # Gründung abgelehnt: Ersparnisse zurück
+            self.send(m.T_FOUND_FIRM, {"city": st.city.id, "citizen": founder.id, "name": f"{surname} {good.name}",
+                                       "product": good.id, "savings": savings, "loan": loan}, on_result=done)
+            return
 
     # --- Gespräche untereinander (city/social.py) ----------------------------------
     def _social_ctx(self, st: CityState) -> dict[str, Any]:

@@ -61,6 +61,8 @@ T_STATE = "state"          # Knoten -> Master: {checkpoint, tick, state}: Stand 
 T_WIPED = "wiped"          # Rechner -> Master: {machine, ok, errors}: alles gelöscht, fährt jetzt herunter
 T_MOVE = "move"            # {from_city, to_city, amount, household, persons}: ein Haushalt zieht in eine andere Stadt
 T_WEALTH = "wealth"        # {city, parent_balance, rows}: Haushalts- und Personenkonten (Sicht der Zentralbank)
+T_PATENT = "patent"        # {account, action: file|offer|license|status, product, fee}: Patentregister
+T_FOUND_FIRM = "found_firm"  # {city, citizen, name, product, savings, loan}: Bürger gründet in einem freien Platz
 
 # --- Nachrichtentypen Master -> Knoten ------------------------------------------
 T_TICK = "tick"
@@ -79,6 +81,10 @@ T_CHECKPOINT = "checkpoint"  # Master -> Knoten: {checkpoint, tick, final}: "Sti
 T_RESTORE = "restore"      # Master -> Knoten: {tick, state}: diesen Stand laden (Savegame geladen, Master-Neustart)
 T_WIPE = "wipe"            # Master -> Rechner: {reason, shutdown}: alle lokalen Daten löschen und herunterfahren
 T_MIGRANT = "migrant"      # Master -> Stadt: {city, from_city, amount, household, persons}: Zuzug (Bürger-Übergabe)
+T_CATALOG = "catalog"      # Master -> Knoten: {goods: [...], recipes: [...]} neu in den Katalog/die Welt aufgenommen
+T_VACANCY = "vacancy"      # Master -> Stadt: {slots: [{firm, node, since}], min_capital}: freie Firmenplätze
+T_FOUNDED = "founded"      # Master -> Firmen-Knoten: {firm, name, founder, recipes, capital}: neue Firma im Platz
+T_INSOLVENT = "insolvent"  # Master -> Firmen-Knoten: {firm, reason}: Insolvenzverfahren eröffnet, Platz frei
 
 
 def now_iso() -> str:

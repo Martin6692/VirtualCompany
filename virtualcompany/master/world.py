@@ -36,11 +36,13 @@ from virtualcompany.master.events import EventManager
 from virtualcompany.master.history import History
 from virtualcompany.master.ideas import IdeaReviewer
 from virtualcompany.master.labor import CityPayroll, LaborMarket
+from virtualcompany.master.insolvency import InsolvencyError
 from virtualcompany.master.ledger import SYSTEM_BANK, SYSTEM_STATE, Ledger, LedgerError
 from virtualcompany.master.lifecycle import Barrier, CheckpointError, LifecycleMixin  # noqa: F401
 from virtualcompany.master.logs import LogBuffer
 from virtualcompany.master.machines import MachineRegistry
 from virtualcompany.master.market import ClearingResult, Market, OrderRejected
+from virtualcompany.master.patents import PatentError
 from virtualcompany.master.production import Production, ProductionError
 from virtualcompany.master.saves import SaveStore
 from virtualcompany.master.warnings import Warnings
@@ -93,6 +95,10 @@ class World(LifecycleMixin):
         self.logs = logs
         self.labor = labor or LaborMarket(ledger, config, production)
         self.bank = Bank(self)                 # Zentralbank: Leitzins, Kredite, Sparkonten
+        # Hooks (bootstrap setzt sie): Materialkatalog, Patente, Insolvenz, Bank (master/bank.py, optional)
+        self.catalog = None
+        self.patents = None
+        self.insolvency = None
 
         self.tick = int(ledger.get_meta("tick", "0") or 0)
         self.phase = "lobby"                   # lobby | running | paused | ending | ended
@@ -207,6 +213,12 @@ class World(LifecycleMixin):
             payroll = self.labor.step(tick, self._frozen_accounts(frozen))
             bank_out = self.bank.step(tick)
             ended = self.events.expire(tick)
+            if self.patents is not None:
+                for p in self.patents.expire(tick):
+                    self.logs.add("master", f"Patent auf {p.product} (Inhaber {p.owner}) ist abgelaufen",
+                                  tick=tick)
+            if self.insolvency is not None:
+                self.insolvency.check(tick)
             self.history.record(self, tick, result.trades)
             self.ledger.set_meta("tick", str(tick))
             if tick % INVARIANT_EVERY == 0:
@@ -221,6 +233,8 @@ class World(LifecycleMixin):
                 m.T_EVENT, "master", {"action": "ended", "event": ev.to_dict()}, tick))
         if self.central is not None:
             self.central.step(tick)               # Zentralfirmen: Tagesgebühren, Ereignis-Takt
+        if self.insolvency is not None:
+            self.insolvency.flush()
         self._notify_clearing(result, tick, frozen)
         self._notify_payroll(payroll, tick, frozen)
         self.bank.publish(bank_out, tick)
@@ -555,6 +569,8 @@ class World(LifecycleMixin):
                 log.exception("Fehler bei Anfrage %s von %s", typ, sender)
                 result = {"ok": False, "error": "interner Fehler im Master"}
             tick = self.tick
+        if self.insolvency is not None:
+            self.insolvency.flush()
         if result is not None:
             self.broker.publish(m.ch_reply(sender), m.make_message(
                 m.T_RESULT, "master", {"request_type": typ, **result}, tick, reply_to=msg.get("id")))
@@ -645,6 +661,18 @@ class World(LifecycleMixin):
                           agent=data.get("agent"), tick=tick)
             return {"ok": res.accepted, "accepted": res.accepted, "reason": res.reason,
                     "cost": res.cost, "effect": res.effect}
+        if typ == m.T_PATENT:
+            return self._handle_patent(node, data, tick)
+        if typ == m.T_FOUND_FIRM:
+            city = str(data["city"])
+            if self.owners.get(city) != node.id:
+                raise PermissionError(f"Knoten {node.id} darf nicht für {city} sprechen")
+            if self.insolvency is None:
+                return {"ok": False, "error": "Der Master kennt keine Insolvenz/Neugründung"}
+            try:
+                return self.insolvency.found_firm(city, data, tick)
+            except InsolvencyError as e:
+                return {"ok": False, "error": str(e)}
         return {"ok": False, "error": f"unbekannter Nachrichtentyp: {typ}"}
 
     def _forward_gossip(self, node: NodeInfo, data: dict[str, Any]) -> None:
@@ -686,6 +714,30 @@ class World(LifecycleMixin):
                       tick=tick)
         return {"ok": True}
 
+    def _handle_patent(self, node: NodeInfo, data: dict[str, Any], tick: int) -> dict[str, Any]:
+        """Patentregister: file (anmelden), offer (Lizenz anbieten), license (Lizenz nehmen), status."""
+        if self.patents is None:
+            return {"ok": False, "error": "Der Master führt kein Patentregister"}
+        acc = self._own(node, data["account"])
+        action, product = str(data.get("action", "status")), str(data.get("product", ""))
+        try:
+            if action == "file":
+                p = self.patents.file(acc, product, tick, int(data.get("fee", 0) or 0))
+            elif action == "offer":
+                p = self.patents.offer_license(acc, product, int(data["fee"]), tick)
+            elif action == "license":
+                p = self.patents.take_license(acc, product, tick)
+            elif action == "status":
+                cur = self.patents.get(product)
+                return {"ok": True, "patent": cur.to_dict() if cur else None,
+                        "blocked": self.patents.blocked(acc, product, tick)}
+            else:
+                return {"ok": False, "error": f"unbekannte Patent-Aktion: {action}"}
+        except PatentError as e:
+            return {"ok": False, "error": str(e)}
+        self.logs.add(node.id, f"Patent {action}: {product}", tick=tick)
+        return {"ok": True, "patent": p.to_dict()}
+
     # --- Steuerung vom Dashboard -----------------------------------------------
     def control_node(self, node_id: str, command: str, agent: str | None = None) -> None:
         if command not in ("pause", "resume", "reset"):
@@ -713,8 +765,9 @@ class World(LifecycleMixin):
     # --- Ansichten -------------------------------------------------------------
     def _firm_view(self, f, now: float) -> dict[str, Any]:
         node = self.nodes.get(f.node)
-        return {"id": f.id, "name": f.name, "node": f.node, "workers": f.workers,
-                **self._account_view(f.id, self.tick),
+        ins = self.insolvency.view(f.id) if self.insolvency is not None else {}
+        return {"id": f.id, "node": f.node, "workers": f.workers,
+                **ins, **self._account_view(f.id, self.tick), "name": ins.get("legal_name") or f.name,
                 "online": bool(node and node.online(now)), "paused": bool(node and node.paused),
                 "frozen": f.node in self.frozen_nodes(now),
                 "agents": node.agents if node else [], "status": node.status if node else {}}
@@ -775,7 +828,19 @@ class World(LifecycleMixin):
                 },
                 "nodes": [n.to_dict(now, n.id in frozen) for n in self.nodes.values()],
                 "ideas": list(self.ideas.recent)[-20:][::-1],
+                **self._catalog_snapshot(),
             }
+
+    def _catalog_snapshot(self) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        if self.catalog is not None:
+            out["catalog"] = {**self.catalog.summary(),
+                              "competition": self.catalog.competition(self.production, self.market.prices())}
+        if self.patents is not None:
+            out["patents"] = self.patents.summary()
+        if self.insolvency is not None:
+            out["insolvency"] = self.insolvency.summary()
+        return out
 
     def view(self, kind: str, entity_id: str) -> dict[str, Any]:
         now = time.time()
