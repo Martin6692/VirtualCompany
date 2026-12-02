@@ -55,6 +55,16 @@ class SalesTracker:
     def sold_in(self, good: str, tick: int) -> int:
         return sum(n for t, n in self._sales.get(good, ()) if t == tick)
 
+    def to_state(self) -> dict:
+        return {"sales": {g: [list(x) for x in q] for g, q in self._sales.items()},
+                "last_tick_sold": dict(self.last_tick_sold), "cur_tick": self._cur_tick}
+
+    def load_state(self, state: dict) -> None:
+        self._sales = defaultdict(deque, {g: deque((int(t), int(n)) for t, n in q)
+                                          for g, q in state.get("sales", {}).items()})
+        self.last_tick_sold = defaultdict(int, {g: int(v) for g, v in state.get("last_tick_sold", {}).items()})
+        self._cur_tick = int(state.get("cur_tick", -1))
+
 
 class Planner:
     def __init__(self, config: Config):

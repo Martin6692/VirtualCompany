@@ -52,6 +52,12 @@ class Production:
                 self._allowed[account] = {r for r in recipes if r in self.recipes}
                 self._save(account)
 
+    def reset_runtime(self) -> None:
+        """Flüchtige Werte vergessen (nach dem Laden eines Savegames); Anlagen und Rezepte stehen in der Datenbank."""
+        with self._lock:
+            self._pool.clear()
+            self._workforce.clear()
+
     def is_registered(self, account: str) -> bool:
         return account in self._capacity
 

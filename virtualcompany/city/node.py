@@ -40,12 +40,38 @@ class CityState:
 class CityNode(NodeBase):
     role = "city"
 
-    def __init__(self, broker: Broker, node_id: str, config: Config, seed: int | None = None, llm=None):
+    def __init__(self, broker: Broker, node_id: str, config: Config, seed: int | None = None, llm=None,
+                 state: dict[str, Any] | None = None):
         super().__init__(broker, node_id, config, llm=llm)
+        self.seed = seed
         self.cities = {c.id: CityState(c, CityEngine(c, config, seed)) for c in config.cities
                        if c.node == node_id}
         if not self.cities:
             raise ValueError(f"In der Konfiguration gibt es keine Stadt für den Knoten '{node_id}'")
+        if state:
+            self.load_state(state)
+
+    # --- Stand (Stichtag, Savegame) ----------------------------------------------
+    def to_state(self) -> dict[str, Any]:
+        return {"version": 1, "cities": {
+            cid: {"engine": st.engine.to_state(), "labor_active": st.labor_active,
+                  "day": st.last_status.get("_day")} for cid, st in self.cities.items()}}
+
+    def load_state(self, state: dict[str, Any]) -> None:
+        """Gleiche Bürger mit gleichem Geld statt Neuerzeugung. Städte ohne Stand fangen neu an."""
+        saved = (state or {}).get("cities", {})
+        for cid, st in self.cities.items():
+            s = saved.get(cid)
+            st.batches.clear()
+            st.last_status = {}
+            if s:
+                st.engine = CityEngine.from_state(st.city, self.config, s["engine"])
+                st.labor_active = bool(s.get("labor_active", False))
+                if s.get("day") is not None:
+                    st.last_status["_day"] = s["day"]
+            else:
+                st.engine = CityEngine(st.city, self.config, self.seed)
+                st.labor_active = False
 
     # --- Zeit ------------------------------------------------------------------
     def on_tick(self, data: dict[str, Any]) -> None:

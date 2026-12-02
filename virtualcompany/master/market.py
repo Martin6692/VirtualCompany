@@ -92,6 +92,11 @@ class Market:
                        for gid, g in goods.items()}
         self.recent_trades: deque[Trade] = deque(maxlen=200)
 
+    def reset_orders(self) -> None:
+        """Alle offenen Orders verwerfen (nach dem Laden eines Savegames; die Knoten bieten neu)."""
+        with self._lock:
+            self._orders.clear()
+
     # --- Orders ----------------------------------------------------------------
     def _reserved_money(self, account: str) -> int:
         return sum(o.remaining * o.limit for o in self._orders.values()

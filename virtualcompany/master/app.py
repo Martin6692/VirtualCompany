@@ -12,6 +12,15 @@ API (JSON):
     GET  /api/transactions?limit=&account=
     POST /api/world/start | pause | step
     POST /api/world/speed               {"ticks_per_second": 2}
+    POST /api/sim/start | stop          Simulation starten (aus der Lobby) / geordnet beenden
+    POST /api/machines/<id>/approve     {"node": "client-2"} optional, sonst nächster freier Platz
+    POST /api/machines/<id>/reject | assign
+    GET  /api/saves                     Liste der Savegames
+    POST /api/saves                     {"name": "Vor der Krise"}: Savegame jetzt anlegen
+    POST /api/saves/<id>/load           zurückspringen
+    DELETE /api/saves/<id>
+    POST /api/warnings/<id>/dismiss
+    GET  /api/models, /models/<datei>   KI-Modelle für die Clients (Download)
     POST /api/events                    {"kind": "krise", "params": {...}, "duration": 24}
     POST /api/nodes/<node>/<pause|resume|reset>   {"agent": "..."} optional
 """
@@ -20,8 +29,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from flask import Flask, abort, jsonify, render_template, request
+from flask import Flask, abort, jsonify, render_template, request, send_from_directory
 
+from virtualcompany.master.lifecycle import CheckpointError
 from virtualcompany.master.world import World
 
 
@@ -88,7 +98,10 @@ def create_app(world: World) -> Flask:
     @app.post("/api/world/<action>")
     def world_action(action: str):
         if action == "start":
-            world.start()
+            try:
+                world.start_sim()
+            except ValueError as e:
+                return fail(str(e), 409)
         elif action == "pause":
             world.pause()
         elif action == "step":
@@ -104,7 +117,77 @@ def create_app(world: World) -> Flask:
             return ok(ticks_per_second=tps)
         else:
             return fail(f"unbekannte Aktion: {action}", 404)
-        return ok(tick=world.tick, running=world.running)
+        return ok(tick=world.tick, running=world.running, phase=world.phase)
+
+    # --- Lebenszyklus ----------------------------------------------------------
+    @app.post("/api/sim/start")
+    def sim_start():
+        """Simulation starten (aus Lobby, Pause oder nach dem Ende). Fehlende Rollen pausieren."""
+        try:
+            world.start_sim()
+        except ValueError as e:
+            return fail(str(e), 409)
+        return ok(phase=world.phase, tick=world.tick)
+
+    @app.post("/api/sim/stop")
+    def sim_stop():
+        """Geordnet beenden: Endstand holen, alle Clients löschen ihre Daten und fahren herunter."""
+        try:
+            world.stop_sim()
+        except ValueError as e:
+            return fail(str(e), 409)
+        return ok(phase=world.phase)
+
+    @app.get("/api/saves")
+    def saves_list():
+        return jsonify(world.saves.list())
+
+    @app.post("/api/saves")
+    def saves_create():
+        body = request.get_json(silent=True) or {}
+        name = str(body.get("name", "")).strip()
+        if not name:
+            return fail("name fehlt")
+        try:
+            info = world.checkpoint("manual", name)
+        except CheckpointError as e:
+            return fail(str(e), 409 if "läuft schon" in str(e) else 504)
+        return ok(save=info)
+
+    @app.post("/api/saves/<save_id>/load")
+    def saves_load(save_id: str):
+        try:
+            info = world.load_save(save_id)
+        except KeyError as e:
+            return fail(str(e), 404)
+        except ValueError as e:
+            return fail(str(e), 409)
+        return ok(save=info, tick=world.tick, phase=world.phase)
+
+    @app.delete("/api/saves/<save_id>")
+    def saves_delete(save_id: str):
+        try:
+            world.saves.delete(save_id)
+        except KeyError as e:
+            return fail(str(e), 404)
+        return ok()
+
+    @app.post("/api/warnings/<int:warning_id>/dismiss")
+    def warning_dismiss(warning_id: int):
+        if not world.warnings.dismiss(warning_id):
+            return fail("unbekannte Warnung", 404)
+        return ok()
+
+    # --- Modelle für die Clients (nur Intranet, Prüfsumme im Katalog) ----------
+    @app.get("/api/models")
+    def models_list():
+        return jsonify(world.models.entries())
+
+    @app.get("/models/<path:name>")
+    def models_download(name: str):
+        if world.models.get(name) is None:
+            abort(404)
+        return send_from_directory(world.models.dir.resolve(), name, as_attachment=True, conditional=True)
 
     @app.post("/api/events")
     def trigger_event():
@@ -151,6 +234,26 @@ def create_app(world: World) -> Flask:
         body = request.get_json(silent=True) or {}
         try:
             world.assign(machine, body.get("node") or None)
+        except KeyError as e:
+            return fail(str(e), 404)
+        return ok()
+
+    @app.post("/api/machines/<machine>/approve")
+    def machine_approve(machine: str):
+        """Wartenden Rechner freigeben. Body: {"node": "client-2"} optional, sonst der nächste freie Platz."""
+        body = request.get_json(silent=True) or {}
+        try:
+            node = world.approve(machine, body.get("node") or None)
+        except KeyError as e:
+            return fail(str(e), 404)
+        except ValueError as e:
+            return fail(str(e), 409)
+        return ok(node=node)
+
+    @app.post("/api/machines/<machine>/reject")
+    def machine_reject(machine: str):
+        try:
+            world.reject(machine)
         except KeyError as e:
             return fail(str(e), 404)
         return ok()

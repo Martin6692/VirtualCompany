@@ -63,7 +63,7 @@ class NodeBase:
         self.broker.subscribe(m.CH_TICK, self._dispatch_tick)
         self.broker.subscribe(m.ch_control(self.node), self._dispatch_control)
         self.broker.subscribe(m.ch_reply(self.node), self._dispatch_reply)
-        self.send(m.T_HELLO, {"role": self.role, "agents": self.agent_names()})
+        self.send(m.T_HELLO, {"role": self.role, "agents": self.agent_names(), "stateful": True})
 
     def agent_names(self) -> list[str]:
         return []
@@ -129,6 +129,33 @@ class NodeBase:
                 self.on_payroll(data)
             elif typ == m.T_ASK:
                 self.on_ask(data)
+            elif typ == m.T_CHECKPOINT:
+                self.on_checkpoint(data)
+            elif typ == m.T_RESTORE:
+                self.on_restore(data)
+
+    # --- Stichtag: Stand zum Master und vom Master ----------------------------
+    def to_state(self) -> dict[str, Any]:
+        """Der ganze Zustand dieses Knotens als JSON-fähiges Wörterbuch (Unterklassen überschreiben)."""
+        return {}
+
+    def load_state(self, state: dict[str, Any]) -> None:
+        """Einen mit to_state() gesicherten Zustand übernehmen (Unterklassen überschreiben)."""
+
+    def on_checkpoint(self, data: dict[str, Any]) -> None:
+        """Der Master nennt einen Stichtag: genau diesen Stand zurückschicken. Die Nachricht kommt auf
+        demselben Kanal wie die Kontenmeldung des Ticks und damit nach allem, was dazu gehört."""
+        self.send(m.T_STATE, {"checkpoint": data.get("checkpoint"), "tick": data.get("tick"),
+                              "node_tick": self.tick, "state": self.to_state()})
+
+    def on_restore(self, data: dict[str, Any]) -> None:
+        """Der Master gibt einen Stand vor (Savegame geladen, Master neu gestartet)."""
+        state = data.get("state")
+        if state:
+            self.load_state(state)
+            self.log(f"Stand vom Master geladen (Tick {data.get('tick')})")
+        else:
+            self.on_reset()
 
     # --- Gespräche mit Personen ------------------------------------------------
     def persona(self, agent: str) -> Persona | None:

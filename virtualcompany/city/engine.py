@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -125,6 +125,59 @@ class CityEngine:
         self.bought_today: dict[str, int] = {}
         self.spent_today = 0
         self._noted: dict[int, int] = {}
+
+    # --- Stand sichern und laden (Stichtag, Savegame) --------------------------
+    STATE_VERSION = 1
+
+    def to_state(self) -> dict[str, Any]:
+        """Der ganze Zustand der Stadt als JSON-fähiges Wörterbuch: jeder Bürger mit Geldbörse, Vorrat,
+        Bedürfnissen, Arbeitgeber und Eigenschaften, dazu Tageszähler und Zufallszustand."""
+        version, internal, gauss = self.rng.getstate()
+        return {
+            "version": self.STATE_VERSION,
+            "citizens": [asdict(c) for c in self.citizens],
+            "initialized": self.initialized, "income_ema": self.income_ema, "jobs": self.jobs,
+            "clock": self.clock, "consumed_today": dict(self.consumed_today),
+            "bought_today": dict(self.bought_today), "spent_today": self.spent_today,
+            "noted": {str(k): v for k, v in self._noted.items()},
+            "rng": [version, list(internal), gauss],
+        }
+
+    def load_state(self, state: dict[str, Any]) -> None:
+        """Zustand aus to_state() übernehmen (ersetzt die Bürger durch die gespeicherten)."""
+        if int(state.get("version", 0)) != self.STATE_VERSION:
+            raise ValueError(f"unbekannte Version des Stadtstands: {state.get('version')!r}")
+        known = {f for f in Citizen.__dataclass_fields__}
+        self.citizens = [Citizen(**{k: v for k, v in d.items() if k in known}) for d in state["citizens"]]
+        for c in self.citizens:
+            c.needs = {n: float(c.needs.get(n, 0.0)) for n in self.needs}
+        self._by_rank = sorted(self.citizens, key=lambda c: c.job_rank)
+        self.initialized = bool(state["initialized"])
+        self.income_ema = float(state["income_ema"])
+        self.jobs = int(state["jobs"])
+        self.clock = int(state["clock"])
+        self.consumed_today = {k: int(v) for k, v in state.get("consumed_today", {}).items()}
+        self.bought_today = {k: int(v) for k, v in state.get("bought_today", {}).items()}
+        self.spent_today = int(state.get("spent_today", 0))
+        self._noted = {int(k): int(v) for k, v in state.get("noted", {}).items()}
+        version, internal, gauss = state["rng"]
+        self.rng.setstate((version, tuple(internal), gauss))
+
+    @classmethod
+    def from_state(cls, city: CityConfig, config: Config, state: dict[str, Any]) -> "CityEngine":
+        """Eine Stadt mit genau den gespeicherten Bürgern (gleiches Geld, gleiche Vorräte) statt neuer."""
+        engine = cls.__new__(cls)
+        engine.city, engine.config = city, config
+        engine.rng = random.Random(0)
+        engine.needs = config.needs
+        engine.need_goods = {}
+        for g in config.goods.values():
+            if g.need in engine.needs:
+                engine.need_goods.setdefault(g.need, []).append(g.id)
+        engine.weights = {n: engine.needs[n].weight for n in engine.need_goods}
+        engine.citizens, engine._by_rank = [], []
+        engine.load_state(state)
+        return engine
 
     # --- Aufbau ----------------------------------------------------------------
     def _make_citizen(self, i: int) -> Citizen:

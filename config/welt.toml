@@ -23,6 +23,21 @@ path = "data/runtime/welt.sqlite"    # --db bzw. VC_DB haben Vorrang
 host = "0.0.0.0"
 port = 8080
 
+# Lebenszyklus der Simulation (alles optional)
+[savegame]
+checkpoint_minutes = 10              # alle 10 Echt-Minuten gemeinsamer Stichtag: die ganze Welt wird gesichert
+keep_auto = 6                        # so viele automatische Savegames bleiben (manuelle nie gelöscht)
+# dir = "data/runtime/saves"         # Standard: Ordner "saves" neben der Datenbank
+
+[backup]
+path = "data/backup"                 # tägliche Sicherung der Datenbank; besser ein zweites Laufwerk / USB: "/mnt/backup"
+keep_days = 14
+
+[models]
+dir = "models"                       # alle KI-Modelle des Masters (Clients holen sie per HTTP, nur Intranet)
+# file = "qwen2.5-3b-q4.gguf"        # diese Datei holt jeder Client beim Beitritt
+# name = "qwen2.5:3b"                # Name, unter dem der Client sie in Ollama anmeldet
+
 # --- Güter -------------------------------------------------------------------
 # need: welches Bürger-Bedürfnis das Gut stillt (hunger, energie, freizeit, kleidung)
 

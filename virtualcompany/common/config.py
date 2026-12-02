@@ -113,6 +113,18 @@ class Config:
     workers_per_labor: int = 3         # Beschäftigte je Arbeitseinheit pro Tick (Schichtbetrieb: 8 von 24 Stunden)
     raw_text: str = ""                  # Originaltext der Konfiguration (der Master gibt ihn an Clients weiter)
     profit_tax: float = 0.3            # Anteil des Überschusses über dem Startkapital, der täglich an die Städte geht
+    # Lebenszyklus: Stichtag, Savegames, Sicherung, Modelle (siehe docs/05-grundidee.md)
+    checkpoint_minutes: float = 10.0   # Echt-Minuten zwischen zwei gemeinsamen Stichtagen
+    checkpoint_timeout: float = 30.0   # Sekunden, die Knoten für ihren Stand brauchen dürfen
+    end_timeout: float = 60.0          # Sekunden für den Endstand und das Löschen beim Beenden
+    keep_auto_saves: int = 6           # so viele automatische Savegames bleiben erhalten
+    saves_dir: str = ""                # leer = Ordner "saves" neben der Datenbank
+    backup_path: str = "data/backup"   # zweites Laufwerk / USB-Stick
+    backup_keep_days: float = 14.0     # so lange bleiben tägliche Sicherungen liegen
+    backup_interval_hours: float = 24.0
+    models_dir: str = "models"         # alle KI-Modelle des Masters
+    model_file: str = ""               # Datei, die Clients beim Beitritt holen (leer = keine)
+    model_name: str = ""               # Name, unter dem der Client sie in Ollama anmeldet
 
 
 def _req(table: dict, key: str, ctx: str) -> Any:
@@ -150,6 +162,9 @@ def parse_config(raw: dict, source: Path | None = None) -> Config:
     b = raw.get("broker", {})
     db = raw.get("database", {})
     web = raw.get("web", {})
+    sg = raw.get("savegame", {})
+    bk = raw.get("backup", {})
+    md = raw.get("models", {})
 
     goods: dict[str, Good] = {}
     for g in raw.get("good", []):
@@ -280,4 +295,15 @@ def parse_config(raw: dict, source: Path | None = None) -> Config:
         unemployment_benefit=benefit,
         profit_tax=profit_tax,
         workers_per_labor=max(1, int(w.get("workers_per_labor", 3))),
+        checkpoint_minutes=max(0.01, float(sg.get("checkpoint_minutes", 10))),
+        checkpoint_timeout=max(1.0, float(sg.get("checkpoint_timeout_seconds", 30))),
+        end_timeout=max(1.0, float(sg.get("end_timeout_seconds", 60))),
+        keep_auto_saves=max(1, int(sg.get("keep_auto", 6))),
+        saves_dir=os.environ.get("VC_SAVES_DIR", str(sg.get("dir", ""))),
+        backup_path=os.environ.get("VC_BACKUP_PATH", str(bk.get("path", "data/backup"))),
+        backup_keep_days=max(0.0, float(bk.get("keep_days", 14))),
+        backup_interval_hours=max(0.0001, float(bk.get("interval_hours", 24))),
+        models_dir=os.environ.get("VC_MODELS_DIR", str(md.get("dir", "models"))),
+        model_file=str(md.get("file", "")),
+        model_name=str(md.get("name", "")),
     )
