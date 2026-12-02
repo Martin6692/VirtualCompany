@@ -39,9 +39,14 @@ Gesetzt: **O³** (Internet/Telefon), **Deutsche Rost** (Post), **Harz-IV-Bank** 
 Dazu gewünscht: **Tageshau** und **Antenne Lindenfeld** (Medien), **Finanzamt Steuer-Schlau**, **Gericht Recht & Ordnung**, **Deutsche Bummelbahn**, **Großmarkt Alles-Muss-Raus**, **Versicherung Sicher-ist-Sicher**.
 Keine Wasser-/Müllversorgung, dafür **Ereignisse**: etwa **alle 40 Minuten** passiert etwas (Breaking News, Blackout, Internet defekt, Bahnstreik …).
 
+### Daten und Speicher
+- **Gedächtnis, Lebenslauf und Konten liegen dauerhaft auf dem Master (Datenbank).** Clients arbeiten mit einer Kopie im Arbeitsspeicher und schreiben zurück; ein Client-Neustart verliert nichts.
+- **Ereignis-Takt:** etwa alle 40 Echtminuten passiert ein Ereignis (große seltener, kleine häufiger; Regler in der Leitstelle).
+
 ### Wirtschaft
 - **Mehrere Firmen dürfen dasselbe Produkt herstellen** (echter Wettbewerb).
 - Die **KI-Chefs denken sich selbst aus**, was sie herstellen, und ob sie dafür Waren anderer Firmen brauchen.
+- **Preise:** Der Festpreis aus der Materialliste ist der **Richtwert**, am Markt darf der Preis um ihn herum schwanken (Angebot und Nachfrage).
 - **Materialliste (Katalog) des Masters:** Eine große Liste aller Materialien und Waren, die Firmen verwenden können. Jeder Eintrag hat einen **vom Master festgelegten Preis**. Braucht ein Chef für sein Produkt ein Material, das noch nicht in der Liste steht, **fragt er beim Master an**; der Master nimmt es auf und **legt den Preis fest**.
 - **Patente:** Meldet ein Chef ein Produkt als **Patent** an, darf **nur seine Firma** es herstellen (das Produkt ist für andere gesperrt). Ohne Patent darf **jede Firma** das Produkt herstellen. Existiert ein Produkt schon in der Liste, kann der Chef es nur dann für sich sperren, wenn er das Patent anmeldet.
 - **Insolvenz:** Das Gericht wickelt ab, die Mitarbeiter werden arbeitslos, der **PC-Platz wird frei**, und ein **Bürger mit Idee und Kredit gründet dort neu** (neuer KI-Chef).
@@ -72,5 +77,8 @@ Damit nichts im Gesamtkontext ertrinkt, bekommt **jede große Aufgabe einen eige
 6. **Zentralfirmen und Ereignis-Motor**
 7. **Materialliste, Patente, Wettbewerb, Insolvenz und Neugründung**
 
+## Als Nächstes
+Erst **Anmeldung der Clients am Master und Umgang mit den Daten** klären (siehe unten), bevor etwas Neues gebaut wird.
+
 ## Offene Punkte
-Siehe die letzte Fragerunde (unten ergänzt, sobald beantwortet).
+Anmeldung und Datenhaltung: wird gerade mit Martin geklärt.
