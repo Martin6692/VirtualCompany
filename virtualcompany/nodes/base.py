@@ -57,6 +57,7 @@ class NodeBase:
         self.prices: dict[str, int] = {}
         self.market: dict[str, dict[str, Any]] = {}
         self.demand: dict[str, float] = {}
+        self.demand_by_city: dict[str, dict[str, float]] = {}   # regionale Ereignisse: Nachfrage je Stadt
         self.events: list[dict[str, Any]] = []
         self.paused = False
         self.lock = threading.RLock()
@@ -102,6 +103,7 @@ class NodeBase:
             self.market = d.get("market", {})
             self.prices = {g: v["last_price"] for g, v in self.market.items()}
             self.demand = d.get("demand_factors", {})
+            self.demand_by_city = d.get("demand_by_city", {})
             self.events = d.get("events", [])
             self.thinker.set_speed(d.get("minutes_per_world_hour", self.thinker.minutes_per_world_hour))
             self.thinker.begin_hour(self.tick * max(1, self.config.minutes_per_tick) // 60)

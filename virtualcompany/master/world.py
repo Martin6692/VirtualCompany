@@ -286,7 +286,16 @@ class World(LifecycleMixin):
             "events": [e.to_dict() for e in self.events.active(tick)],
             "demand_factors": self.events.demand_factors(tick, list(self.config.goods)),
             "mood": self.events.mood(tick),
+            **self._regional_payload(tick),
         }
+
+    def _regional_payload(self, tick: int) -> dict[str, Any]:
+        """Regionale Ereignisse: Nachfrage und Stimmung je betroffener Stadt (leer, solange keines läuft)."""
+        by_city = self.events.by_city(tick, list(self.config.goods))
+        if not by_city:
+            return {}
+        return {"demand_by_city": {c: v["demand_factors"] for c, v in by_city.items()},
+                "mood_by_city": {c: v["mood"] for c, v in by_city.items()}}
 
     def _notify_clearing(self, result: ClearingResult, tick: int, frozen: set[str] = frozenset()) -> None:
         if result.trades:
