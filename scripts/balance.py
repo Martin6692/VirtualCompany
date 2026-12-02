@@ -182,6 +182,13 @@ def main(argv: list[str] | None = None) -> int:
     print("Bedürfnispegel (0 = satt, 100 = Not) am Ende:", rows[-1]["beduerfnisse"],
           "| verzweifelt:", rows[-1]["verzweifelt"], "| Geburten/Tode:", rows[-1]["geburten"], rows[-1]["tode"],
           "| Alter:", rows[-1]["alter"], "| Bargeld-Median:", rows[-1]["bargeld_median"])
+    firm_loans = [ln for ln in world.bank.loans.values() if ln.account in {f["id"] for f in snap["firms"]}]
+    if firm_loans:
+        by_purpose: dict[str, list[int]] = {}
+        for ln in firm_loans:
+            by_purpose.setdefault(ln.purpose.split(":")[0] or "?", []).append(ln.principal)
+        print("Firmenkredite:", ", ".join(f"{k} {len(v)}x (zus. {sum(v) / 100:,.0f} €)" for k, v in by_purpose.items()),
+              "| Status:", {st: sum(1 for ln in firm_loans if ln.status == st) for st in {ln.status for ln in firm_loans}})
     for c in world.insolvency.cases:
         print(f"Insolvenz: {c.get('firm_name') or c.get('name') or c.get('firm')} (Tick {c.get('tick')}) "
               f"{c.get('reason', '')}")
