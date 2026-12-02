@@ -177,7 +177,7 @@ class Config:
     central_event_minutes: float = 40.0  # echte Minuten zwischen zwei Zufallsereignissen ([central] event_minutes)
     central_wage_share: float = 0.7    # Anteil der Tageseinnahmen, den Zentralfirmen als Löhne an die Städte zahlen
     central_reserve_days: float = 30.0   # Reserve in Tagesgebühren; was darüber liegt, wird ausgeschüttet
-    central_dividend_share: float = 0.1  # Anteil des Überschusses über der Reserve, der täglich ausgeschüttet wird
+    central_dividend_share: float = 0.02 # Anteil des Überschusses über der Reserve, der täglich ausgeschüttet wird
     central_fee_source: str = "cities"   # "cities": Gebühr aus den Stadtkassen (Kreislauf); "state": Staat schöpft Geld
     central_fee_cap: float = 0.05        # höchstens dieser Anteil einer Stadtkasse pro Tag als Gebühr
 
@@ -348,7 +348,7 @@ def parse_config(raw: dict, source: Path | None = None) -> Config:
         cities = [replace(c, citizens=citizens_per_city) for c in cities]
 
     cen = raw.get("central", {})
-    if not (0 <= float(cen.get("wage_share", 0.7)) <= 1 and 0 <= float(cen.get("dividend_share", 0.1)) <= 1
+    if not (0 <= float(cen.get("wage_share", 0.7)) <= 1 and 0 <= float(cen.get("dividend_share", 0.02)) <= 1
             and 0 <= float(cen.get("fee_cap", 0.05)) <= 1 and float(cen.get("reserve_days", 30.0)) >= 0):
         raise ConfigError("central: wage_share, dividend_share, fee_cap 0..1 und reserve_days >= 0 nötig")
     if str(cen.get("fee_source", "cities")) not in ("cities", "state"):
@@ -393,7 +393,7 @@ def parse_config(raw: dict, source: Path | None = None) -> Config:
         central_event_minutes=float(raw.get("central", {}).get("event_minutes", 40.0)),
         central_wage_share=float(raw.get("central", {}).get("wage_share", 0.7)),
         central_reserve_days=float(raw.get("central", {}).get("reserve_days", 30.0)),
-        central_dividend_share=float(raw.get("central", {}).get("dividend_share", 0.1)),
+        central_dividend_share=float(raw.get("central", {}).get("dividend_share", 0.02)),
         central_fee_source=str(raw.get("central", {}).get("fee_source", "cities")),
         central_fee_cap=float(raw.get("central", {}).get("fee_cap", 0.05)),
 

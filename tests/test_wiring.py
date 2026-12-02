@@ -356,6 +356,8 @@ def kinds(world):
 def run_world(cfg, routed, ticks=72):
     broker = MemoryBroker()
     w = build_world(cfg, db_path=":memory:", broker=broker)
+    c = w.central
+    c.wage_share = c.dividend_share = c.fee_cap = 0.0        # der Rückfluss der Zentralfirmen verändert die Salden (eigener Test)
     if not routed:
         w.labor.tax_router = None
         w.central.enabled = False

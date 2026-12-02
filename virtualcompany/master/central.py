@@ -154,7 +154,7 @@ class Central:
                  enabled: bool = True, event_minutes: float = 40.0, llm: LLM | None = None,
                  seed: int | None = None, clock: Callable[[], float] = time.monotonic,
                  trigger: Callable[[str], dict[str, Any]] | None = None,
-                 wage_share: float = 0.7, reserve_days: float = 30.0, dividend_share: float = 0.1,
+                 wage_share: float = 0.7, reserve_days: float = 30.0, dividend_share: float = 0.02,
                  fee_source: str = "cities", fee_cap: float = 0.05, income_tax: float = 0.0,
                  population: Callable[[], dict[str, int]] | None = None):
         """`events` ist der EventManager, `households` Stadt -> Haushaltskonto.
@@ -316,7 +316,10 @@ class Central:
         for city, share in self._shares(min(amount, max(0, self.ledger.balance(f.account)))).items():
             tax = int(share * self.income_tax)
             if tax > 0:
-                self.route_tax(f.account, city, tax, tick, f"Lohnsteuer {f.spec.name}")
+                if f.spec.id == "finanzamt":          # das Finanzamt leitet sich nicht selbst durch
+                    self.ledger.transfer(f.account, city, tax, "central_tax", f"Lohnsteuer {f.spec.name}", tick)
+                else:
+                    self.route_tax(f.account, city, tax, tick, f"Lohnsteuer {f.spec.name}")
                 self.flows["tax"] += tax
             if share - tax > 0:
                 self.ledger.transfer(f.account, self.households[city], share - tax, kind, memo, tick)
