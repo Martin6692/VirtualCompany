@@ -39,6 +39,12 @@ Gesetzt: **O³** (Internet/Telefon), **Deutsche Rost** (Post), **Harz-IV-Bank** 
 Dazu gewünscht: **Tageshau** und **Antenne Lindenfeld** (Medien), **Finanzamt Steuer-Schlau**, **Gericht Recht & Ordnung**, **Deutsche Bummelbahn**, **Großmarkt Alles-Muss-Raus**, **Versicherung Sicher-ist-Sicher**.
 Keine Wasser-/Müllversorgung, dafür **Ereignisse**: etwa **alle 40 Minuten** passiert etwas (Breaking News, Blackout, Internet defekt, Bahnstreik …).
 
+### Lebenszyklus einer Simulation (Start bis Ende)
+1. **Start:** Es gibt nur den **Master-PC**. Er enthält **ausnahmslos alle Daten und alle KI-Modelle**.
+2. **Clients schalten sich einzeln dazu.** Jeder meldet sich an, wartet auf die **Freigabe in der Leitstelle**, bekommt seine Rolle und holt sich vom Master Weltkonfiguration, Spielstand und das KI-Modell.
+3. **Läuft das Savegame**, schicken **alle Clients alle 10 Minuten** ihren Spielstand zum Master, der ihn sichert.
+4. **Ende:** Beendet der Master die Simulation, werden **alle Daten von den Clients zum Master übertragen**, die **Daten auf den Clients gelöscht** und die Clients **fahren sich selbstständig herunter, ohne Rückstände**.
+
 ### Daten und Speicher
 - **Gedächtnis, Lebenslauf und Konten liegen dauerhaft auf dem Master (Datenbank).** Clients arbeiten mit einer Kopie im Arbeitsspeicher und schreiben zurück; ein Client-Neustart verliert nichts.
 - **Identität eines Clients:** die **MAC-Adresse** der Netzwerkkarte (diskless Clients teilen sich sonst dieselbe Systemkennung). Der Master merkt sich Rechner dauerhaft samt Hardware.
