@@ -28,3 +28,6 @@ Thumbs.db
 
 # Offline-Paketlager (groß, wird lokal erzeugt)
 wheelhouse/
+
+# Arbeitskopien der Agenten
+.claude/
