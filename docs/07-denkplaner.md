@@ -65,8 +65,24 @@ minutes_per_world_hour = 1.0
 
 Im `Config`-Objekt: `model`, `citizens_per_city`, `think_budget_per_hour`, `minutes_per_world_hour`.
 
-## Noch nicht verdrahtet
-- Stadt-/Firmen-Engine ruft den Planer noch nicht auf (Hooks: `begin_hour` je Tick, `submit` bei großen Entscheidungen).
-- Master empfiehlt `max_citizens` noch nicht aus den gemeldeten Messwerten (`recommend_max_citizens` ist vorbereitet).
-- Leitstellen-Regler für `minutes_per_world_hour` und Messwerte-Anzeige fehlen noch.
+## Verdrahtung in den Knoten (`common/thinkrunner.py`)
+
+`Thinker` ist der Betriebsmantel um den `ThinkPlanner`; jeder Knoten (`NodeBase.thinker`) hat einen. Er läuft nach jedem Tick (`think_step()`):
+
+1. Im Tick-Thread: `begin_hour` (Stundenwechsel der Weltzeit), Aufträge einreihen (`submit`), `planner.run`. Wer darf, wird an einen **Hintergrund-Thread** („denker“) gegeben; der Tick wartet nie auf das Modell.
+2. Im nächsten Tick werden fertige Antworten übernommen (`Job.apply(wert, "modell")`). Ohne Modell, ohne Budget (`0` bei schneller Welt), bei Fristablauf, bei Modellfehler oder unbrauchbarer Antwort gilt `Job.fallback()` (Regel, `apply(wert, "regeln")`).
+3. Ein `Job` besteht aus `run` (Modellaufruf, Hintergrund), `fallback` (Regel) und `apply` (Übernahme, Tick-Thread).
+
+Angeschlossen sind: **Bürger-Geist** (`CityMind.thinker`: jede `DecisionRequest` wird als `jobwechsel`/`umzug`/`kredit`/`kind`/`firmengruendung`/`vertrauen` eingereiht; `CityMind.llm` und `think_per_hour` setzt der Knoten), **Gespräche** (`SocialEngine.thinker`: der Modellsatz ersetzt später die Vorlage im Protokoll, Art `gespraech`) und der **Chef-Rückblick** (`FirmNode`, Art `rueckblick`, Fallback `RuleStrategist`). Der Chat mit Menschen läuft weiter eigen (`persona.answer`) und nutzt keinen Budgetanteil des Läufers (deshalb dort `chat_reserve = 0`).
+
+Budget: `[think] budget_per_hour` aus der Konfiguration, sonst aus der Messung des PCs (`bench`, vom Client durchgereicht; ohne Messung 4 Token/s) und `minutes_per_world_hour`. Der Master schickt `minutes_per_world_hour` in jeder Tick-Nachricht mit; die Knoten rechnen ihr Budget bei Änderung neu (`Thinker.set_speed`).
+
+## Master: Empfehlung und Tempo-Regler
+
+- `World.recommended_max_citizens(hardware)` ruft `recommend_max_citizens` mit den gemeldeten Werten (`tokens_per_s`, `ram_free_gb`); ohne Messung `None`. Sie steht in `/api/state` (`machines[].max_citizens`, `think.max_citizens` je Rechner) und in der Zuteilung (`assignment.max_citizens`, außerdem `minutes_per_world_hour`). Der Client meldet im Log, wenn seine Städte mehr Bürger haben als empfohlen.
+- `POST /api/sim/speed {"minutes_per_world_hour": 2.0}` stellt die Echtminuten je Weltstunde live ein. Der Tick-Takt folgt (`ticks_per_second = 1 / (minutes_per_tick * Wert)`, Grenzen 0,001 bis 50 Ticks/s), die Schleife prüft das Tempo alle 0,25 s. `POST /api/world/speed` (Ticks/s) bleibt und rechnet den Wert umgekehrt. `Config.minutes_per_world_hour` folgt dem Takt (der TOML-Wert gilt nur, bis ein Master läuft); `/api/state.minutes_per_world_hour` zeigt ihn.
+
+## Noch offen
+- Leitstellen-Oberfläche für Regler und Messwerte (nur das Backend steht).
 - Echte Messung auf der Zielhardware und Modellwahl stehen aus.
+- Bei sehr schneller Welt (Budget 0) denkt das Modell nie; das ist gewollt, die Welt läuft per Regeln.

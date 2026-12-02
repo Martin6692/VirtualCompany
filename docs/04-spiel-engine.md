@@ -89,7 +89,7 @@ Keine KI pro Bürger, nur Regeln, damit auch tausende Bürger auf einem schwache
 
 - Die Geldbörsen der Bürger sind eine Unterbuchhaltung des Haushaltskontos im Ledger. Käufe belasten den Käufer genau, neue Einnahmen werden erkannt und verteilt.
 - **Arbeit:** Arbeitslose Bürger bewerben sich über den Master (Mindestlohn je nach Sparsamkeit, wer arm ist, nimmt auch weniger). Die Verträge führt der Master (siehe Arbeitsmarkt oben). Täglich kündigen etwa 3 % der Beschäftigten und suchen neu, damit der Arbeitsmarkt in Bewegung bleibt. Eine Arbeitseinheit pro Tick entspricht drei Beschäftigten (Schichtbetrieb, 8 von 24 Stunden, `workers_per_labor`).
-- **Löhne** zahlt der Master jeden Tick von der Firma an die Haushalte und behält die **Lohnsteuer** (`income_tax`, Standard 10 %) für die Stadtkasse ein. Daraus zahlt die Stadt **Arbeitslosengeld** (`unemployment_benefit`, Standard 60 % des Richtlohns). Liegt die Kasse über ihrem Startwert, wird der Überschuss langsam an alle Bürger zurückgezahlt.
+- **Löhne** zahlt der Master jeden Tick von der Firma an die Haushalte und behält die **Lohnsteuer** (`income_tax`, Standard 10 %) für die Stadtkasse ein. Daraus zahlt die Stadt **Arbeitslosengeld** (`unemployment_benefit`, Standard 60 % des Richtlohns). Liegt die Kasse über ihrem Startwert, wird der Überschuss langsam an alle Bürger zurückgezahlt. Steuer und Arbeitslosengeld werden über Finanzamt und Harz-IV-Bank gebucht (ohne das Ergebnis zu ändern, siehe [Bank](10-bank.md)).
 - Mit einer Demo-Firma (ohne Arbeitsmarkt) fällt die Stadt auf die alte Näherung zurück: Geldeingang gilt als Lohn.
 
 ## Die Firmen
@@ -264,6 +264,10 @@ Fehler kommen als `{"ok": false, "error": "..."}` mit passendem Status (404 unbe
 Neue Einstellungen in `welt.toml` (alle optional): `[savegame]` (`checkpoint_minutes`, `checkpoint_timeout_seconds`, `end_timeout_seconds`, `keep_auto`, `dir`), `[backup]` (`path`, `keep_days`, `interval_hours`), `[models]` (`dir`, `file`, `name`). Umgebungsvariablen `VC_SAVES_DIR`, `VC_BACKUP_PATH`, `VC_MODELS_DIR` haben Vorrang.
 
 Startet der Master neu, kommt er in die Lobby, mit dem Stand des letzten Stichtags; „Start“ lässt die Welt weiterlaufen. Das Ganze (Anmeldung, Freigabe, Stichtag, Wiederkehr eines Clients mit seinem Stand, Zurückspringen, Beenden mit Löschen) wird auch mit getrennten Prozessen über ein echtes Redis geprüft (`tests/test_redis_lifecycle.py`).
+
+## Denk-Planer und Tempo
+
+Jeder Knoten hat einen Denk-Läufer (Modell im Hintergrund-Thread, Regel-Fallback; [Denk-Planer](07-denkplaner.md)). Der Master meldet `minutes_per_world_hour` in jeder Tick-Nachricht; `POST /api/sim/speed {"minutes_per_world_hour": 2}` ändert den Tick-Takt live. `/api/state` und die Zuteilung nennen je Rechner die empfohlene Höchstzahl Bürger (`max_citizens`).
 
 ## Grenzen und offene Punkte
 

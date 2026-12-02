@@ -19,8 +19,22 @@ Pro Bürger kostet das etwa 5 KB im Speicherstand (gemessen nach 30 Tagen). Köp
 - **Stündlich** (`CityMind.on_tick`, von `tick_needs` gerufen): Gefühle.
 - **Täglich** (`CityMind.on_day`, von `day_reset` gerufen): neue Stelle oder Verlust merken, Meinungen anpassen, Ziele, Gedächtnis verdichten, eine zufällige Begegnung je Bürger (inkl. Gerüchte), Auslöser für große Entscheidungen.
 - **Große Entscheidungen** als `DecisionRequest`: Jobwechsel, Umzug, Kredit, Kind, Firmengründung, Vertrauen (`ask_trust`). Jede Anfrage hat `llm_prompt()` (kompakter Kontext, etwa 600 Zeichen: Lage, Charakter, Ziele, Nahestehende, zwei Erinnerungen, Optionen; die Antwort ist ein Wort aus der Optionsliste) und einen **Regel-Fallback** (`fallback`): Die Regel berechnet eine Neigung 0 bis 1 aus Persönlichkeit, Gefühlen und Lage und handelt ab einer Schwelle (z. B. Kind nur mit Partner, Gründung nur mit Ersparnissen).
-- **Denkbudget:** `CityMind.llm` (Chatter wie in `common/persona.py`) und `think_per_hour` (Modellaufrufe je Weltstunde). Das Modell bekommt die dringendsten Anfragen; der Rest wartet höchstens 2 Weltage und wird dann per Regel entschieden. Ohne Modell, ohne Budget, bei Fehler oder unverständlicher Antwort entscheidet sofort die Regel. Vorgabe: `llm = None`, `think_per_hour = 0`, also reine Regeln. Der Stadt-Knoten setzt noch nichts davon (offen, siehe unten).
-- **Wirkung:** Ergebnis als `Outcome` (`take_outcomes()`), außerdem Erinnerung und Zielwechsel beim Bürger. Umgesetzt ist bisher nur "kündigen" (`CityMind.quitters()`, vom Knoten an den Master gemeldet, wie die zufälligen Kündigungen). Umzug, Kredit, Kind und Gründung stehen als Outcome für Lebenslauf, Zentralbank und Neugründung bereit.
+- **Denkbudget:** `CityMind.llm` (Chatter wie in `common/persona.py`) und `think_per_hour` (Modellaufrufe je Weltstunde). Das Modell bekommt die dringendsten Anfragen; der Rest wartet höchstens 2 Weltage und wird dann per Regel entschieden. Ohne Modell, ohne Budget, bei Fehler oder unverständlicher Antwort entscheidet sofort die Regel. Vorgabe: `llm = None`, `think_per_hour = 0`, also reine Regeln. Der Stadt-Knoten setzt `llm` und `think_per_hour` und hängt zusätzlich den Denk-Läufer ein (`CityMind.thinker`, siehe [Denk-Planer](07-denkplaner.md)): Dann gehen die Anfragen über den Planer, das Modell läuft im Hintergrund-Thread und blockiert nie den Tick.
+- **Wirkung:** Ergebnis als `Outcome` (`take_outcomes()`), außerdem Erinnerung und Zielwechsel beim Bürger. Der Stadt-Knoten setzt es um (nächster Abschnitt).
+
+## Entscheidungen ausführen (`city/outcomes.py`)
+
+Der Stadt-Knoten holt `take_outcomes()` nach jedem Denk-Schritt ab. Alles ist best effort: Misslingt etwas, merkt sich der Bürger es als Erinnerung.
+
+| Entscheidung | Wirkung |
+|---|---|
+| `kuendigen` | `quit` an den Master; die Bewerbung trägt `prefer` = empfohlene Firma (beste Mischung aus Durchschnittslohn der Lohnabrechnung und eigener Meinung, nicht der bisherige Arbeitgeber), 72 Ticks lang. Der Master vermittelt Wunschbewerber dort zuerst (siehe [Gespräche](11-gespraeche.md)). |
+| `umziehen` | ganzer Haushalt zieht in eine zufällige andere Stadt: `LifeModel.emigrate`, Nachricht `move` (Master prüft, bei Ablehnung kehrt die Familie zurück, `life._move_result`) |
+| `kredit` | `request_credit` an die Zentralbank (Betrag 80 Referenzlöhne, 14 Tage) |
+| `kind` | `LifeModel.request_child`: Paar mit Mutter im gebärfähigen Alter und Platz für ein Kind bekommt eines, sonst Absage als Erinnerung |
+| `gruenden` | `CityNode.found_firm_for` (wie die zufällige Gründung): nur bei freiem Platz nach Insolvenz und genug Ersparnissen, sonst Vermerk |
+
+Dazu überträgt `LifeModel._sync_minds` täglich Paare und Eltern/Kinder in den Bürger-Geist (`relate`), damit die Kind-Entscheidung einen Partner kennt; getrennte Paare werden zu Bekannten. `CityEngine.remove_citizen` entfernt jetzt auch Kopf und offene Anfragen.
 
 ## Schnittstellen für andere Bausteine
 
@@ -50,8 +64,7 @@ Pro Bürger kostet das etwa 5 KB im Speicherstand (gemessen nach 30 Tagen). Köp
 
 ## Offen
 
-- Der Knoten reicht Modell und Denkbudget noch nicht durch (Aufruf läuft synchron, auf schwacher CPU besser in einem Hintergrund-Thread wie beim Firmenchef; hängt am Denk-Planer).
 - Speicherstand ist nicht an den Stichtag/Master angebunden; Meinungen zu Zentralbank und Chefs brauchen deren Bausteine.
 - Familien, Partner, Geburt und Tod kommen vom Lebenslauf-Baustein (`relate`); Gespräche vom Gesprächs-Motor (`converse`, `spread_rumor`).
-- Umzug, Kredit, Kind, Gründung werden noch nirgends ausgeführt.
+- Umzugsziel ist zufällig (keine Meinung zur Zielstadt); Bürgerkredite nutzen einen festen Betrag.
 - Tagebuch ist nachlesbar (`memory.diary_lines()`), aber noch nicht in der Oberfläche.

@@ -5,7 +5,7 @@ Stand 2026-12-02. Bürger reden miteinander (Zielbild siehe [Grundidee](05-grund
 ## Prinzip
 
 - **Alltag per Regeln und Vorlagen**, kein Sprachmodell: pro Tick fängt ein kleiner Anteil der wachen Bürger ein Gespräch an (`SocialConfig.meet_share`, höchstens `max_meetings` je Tick als Denkbudget). Nachts (23 bis 7 Uhr) wird nicht geredet.
-- **Nur wichtige Gespräche per Sprachmodell** (Streit, Versöhnung, übertriebenes Gerücht, Jobtipp mit Wirkung), höchstens `llm_per_day` je Weltag. Das Modell formuliert einen Satz (Textmodus, keine Fakten erfinden); bei Fehler oder ohne Modell bleibt die Vorlage.
+- **Nur wichtige Gespräche per Sprachmodell** (Streit, Versöhnung, übertriebenes Gerücht, Jobtipp mit Wirkung), höchstens `llm_per_day` je Weltag. Das Modell formuliert einen Satz (Textmodus, keine Fakten erfinden); bei Fehler oder ohne Modell bleibt die Vorlage. Im Knoten läuft der Aufruf über den Denk-Läufer im Hintergrund (Art `gespraech`, siehe [Denk-Planer](07-denkplaner.md)): Die Vorlage steht sofort im Protokoll und wird ersetzt, sobald der Satz fertig ist.
 - Alles ist mit Seed reproduzierbar; `to_state()`/`from_state()` sichern Protokolle, Gerüchte, Meinungen und den Zufallsstand.
 
 ## Begegnungen
@@ -31,7 +31,7 @@ Ein Gerücht hat Gegenstand (Firma, Chef, Preis), Vorzeichen (gut/schlecht), St�
 ## Wirkung auf Stimmung und Entscheidungen
 
 - **Stimmung**: nette Gespräche senken den Freizeitbedarf und geben einen verblassenden Stimmungsbonus (`mood_bonus`), Streit zieht ihn ins Minus.
-- **Jobtipp zur Bewerbung**: Wer hört „bei X werden Leute gesucht“, bewirbt sich gezielt (`prefer` in der Bewerbermeldung; der Master ignoriert das Feld bisher) und verlangt bis zu 15 % weniger Mindestlohn. Unzufriedene Beschäftigte (schlechte Meinung über Firma oder Chef) mit Tipp für eine andere Firma kündigen beim Tageswechsel (`job_changers`, geht in `T_QUIT`).
+- **Jobtipp zur Bewerbung**: Wer hört „bei X werden Leute gesucht“, bewirbt sich gezielt (`prefer` in der Bewerbermeldung; der Master vermittelt Wunschbewerber bei dieser Firma zuerst und sperrt sie für andere Firmen, solange die Wunschfirma freie Stellen und den Mindestlohn hat) und verlangt bis zu 15 % weniger Mindestlohn. Unzufriedene Beschäftigte (schlechte Meinung über Firma oder Chef) mit Tipp für eine andere Firma kündigen beim Tageswechsel (`job_changers`, geht in `T_QUIT`).
 - Die Firmenliste (Name, Durchschnittslohn) kommt aus der Lohnabrechnung des Masters.
 
 ## Städteübergreifend

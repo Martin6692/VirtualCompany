@@ -82,9 +82,13 @@ Ein Knoten darf nur für eigene Konten sprechen, wie bei allen Anfragen.
 
 `Bank.to_state()` / `from_state()`; der Zustand steht als JSON in der Ledger-Meta (`bank`), wird bei Änderungen und alle 12 Ticks gespeichert und beim Start geladen. Er ist damit Teil jeder Sicherung der Datenbank. Beendete Kredite bleiben bis 200 Stück in der Liste.
 
+## Steuer und Bürgergeld über die Zentralfirmen
+
+Lohnsteuer, Gewinnsteuer (Zweck `steuer`) und Arbeitslosengeld/Bürgergeld (Zweck `buergergeld`) laufen über die Zentralfirmen: `Central.route_tax` (Finanzamt Steuer-Schlau: Zahler, Finanzamt, Stadtkasse) und `Central.route_benefit` (Harz-IV-Bank: Stadtkasse, Harz-IV-Bank, Haushalte). Jede Weiterleitung ist **eine** Ledger-Transaktion (`Ledger.transfer_via`, Buchungsarten `tax`/`tax_transfer` und `benefit_in`/`benefit`); der Saldo der Zentralfirma bleibt unverändert, Zahler und Empfänger haben dasselbe Ergebnis wie bei einer direkten Überweisung (Test: identische Salden mit und ohne Umweg, Summe aller Salden 0). Die Lohnsteuer bucht `LaborMarket.tax_router`; Knoten geben bei `transfer` das Feld `purpose` mit. Ist die Zentralfirmen-Ebene aus (`[central] enabled = false`), wird direkt gebucht. Die Beträge stehen in `central.firms[...].stats` (`durchgeleitet`, `buchungen`).
+
 ## Offen
 
 - Der Bankchef ist noch keine ansprechbare Person im Chat (Gespräche laufen heute nur zu Knoten).
-- Bürger entscheiden noch nicht selbst, einen Kredit aufzunehmen oder zu sparen; die Schnittstelle (`request_credit`, `savings`) steht.
+- Bürger nehmen Kredite jetzt selbst auf (Entscheidung `kredit` des Bürger-Geists, `city/outcomes.py`, siehe [Bürger-Geist](08-buerger-geist.md)); Sparen entscheiden sie noch nicht (`savings` steht bereit).
 - Sparkonten für einzelne Bürger gibt es nur als Haushaltskonto der Stadt.
 - Kommandozeilenoption für das Bankmodell, Zinsen/Laufzeiten in `welt.toml`.

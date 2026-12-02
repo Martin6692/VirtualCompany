@@ -68,6 +68,10 @@ Raten sind Jahreswahrscheinlichkeiten und werden je Tag umgerechnet. Unbekannte 
 
 `LifeModel.to_state()/from_state()`, `Person`/`Household.to_state()/from_state()` und `CityEngine.to_state()/from_state()/restore()` liefern JSON-fähige Wörterbücher (inklusive Zufallsgenerator, daher läuft eine wiederhergestellte Stadt bitgleich weiter). Der Knoten speichert sie noch nicht in die Master-Datenbank; das ist der nächste Schritt für die Dauerhaftigkeit.
 
+## Anbindung an den Bürger-Geist
+
+Umzug und Kind können auch aus einer Entscheidung eines Bürgers kommen (`LifeModel.emigrate` über `city/outcomes.py`, `LifeModel.request_child`); `_sync_minds` hält Partner und Familie im Bürger-Geist aktuell (siehe [Bürger-Geist](08-buerger-geist.md)).
+
 ## Für andere Bausteine
 
 - `engine.life.describe(citizen_id)` liefert Alter, Phase, Partner, Eltern, Kinder und Haushalt für Gespräche und Persona.
