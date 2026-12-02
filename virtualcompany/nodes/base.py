@@ -129,6 +129,14 @@ class NodeBase:
                 self.on_payroll(data)
             elif typ == m.T_ASK:
                 self.on_ask(data)
+            elif typ == m.T_CATALOG:
+                self.on_catalog(data)
+            elif typ == m.T_VACANCY:
+                self.on_vacancy(data)
+            elif typ == m.T_FOUNDED:
+                self.on_founded(data)
+            elif typ == m.T_INSOLVENT:
+                self.on_insolvent(data)
 
     # --- Gespräche mit Personen ------------------------------------------------
     def persona(self, agent: str) -> Persona | None:
@@ -159,7 +167,21 @@ class NodeBase:
             self.send(m.T_ANSWER, {"ask_id": ask_id, "agent": p.agent, "ok": True, "source": source,
                                    "text": text, "activity": p.activity})
 
+    def on_catalog(self, data: dict[str, Any]) -> None:
+        """Neue Güter und Rezepte aus dem Katalog des Masters in die eigene Konfiguration übernehmen."""
+        from virtualcompany.common.config import Good, Recipe
+        for g in data.get("goods", []):
+            self.config.goods.setdefault(g["id"], Good(g["id"], g["name"], g["unit"], int(g["base_price"]),
+                                                       g.get("need")))
+        for r in data.get("recipes", []):
+            self.config.recipes.setdefault(r["id"], Recipe(r["id"], r["name"], r["product"], int(r["output"]),
+                                                           int(r["labor"]), dict(r["inputs"]),
+                                                           int(r.get("unlock_cost", 0))))
+
     # --- Hooks für Unterklassen ------------------------------------------------
+    def on_vacancy(self, data: dict[str, Any]) -> None: ...
+    def on_founded(self, data: dict[str, Any]) -> None: ...
+    def on_insolvent(self, data: dict[str, Any]) -> None: ...
     def on_tick(self, data: dict[str, Any]) -> None: ...
     def on_accounts(self, accounts: dict[str, dict[str, Any]]) -> None: ...
     def on_fill(self, fill: dict[str, Any]) -> None: ...

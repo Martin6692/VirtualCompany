@@ -92,6 +92,12 @@ class Market:
                        for gid, g in goods.items()}
         self.recent_trades: deque[Trade] = deque(maxlen=200)
 
+    def add_good(self, good: Good) -> None:
+        """Neues Gut zur Laufzeit aufnehmen (Katalog). Ein Gut, das es schon gibt, bleibt unverändert."""
+        with self._lock:
+            self.goods.setdefault(good.id, good)
+            self._stats.setdefault(good.id, GoodStats(last_price=good.base_price, history=deque(maxlen=200)))
+
     # --- Orders ----------------------------------------------------------------
     def _reserved_money(self, account: str) -> int:
         return sum(o.remaining * o.limit for o in self._orders.values()

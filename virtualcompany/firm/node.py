@@ -150,6 +150,16 @@ class FirmNode(NodeBase):
         self.chef_paused = False
         self.log("Firma zurückgesetzt", agent="chef")
 
+    # --- Insolvenz und Neugründung (Master) --------------------------------------
+    def on_insolvent(self, data: dict[str, Any]) -> None:
+        self.log(f"Insolvenzverfahren eröffnet: {data.get('reason', '')}. Der Platz wird frei.", agent="chef")
+
+    def on_founded(self, data: dict[str, Any]) -> None:
+        """Neuer Chef im frei gewordenen Platz: das Gedächtnis ist leer (reset), der Gründer steht als Notiz da."""
+        self.memory.note(f"Firma „{data.get('name')}“ neu gegründet von {data.get('founder')} "
+                         f"mit Kapital {data.get('capital')}", self.tick)
+        self.log(f"Neue Firma „{data.get('name')}“ gegründet von {data.get('founder')}", agent="chef")
+
     # --- Rückmeldungen des Masters ---------------------------------------------
     def on_fill(self, fill: dict[str, Any]) -> None:
         if fill["account"] != self.firm.id:

@@ -29,6 +29,7 @@ class Production:
         self._workforce: dict[str, int] = {}          # Konto -> Arbeitseinheiten aus der Belegschaft (Arbeitsmarkt)
         self._pool: dict[str, tuple[int, int]] = {}  # Konto -> (tick, verfügbare Arbeit inkl. Vorrat)
         self._lock = threading.RLock()
+        self.patent_guard = None   # Hook: (Konto, Produkt, Tick) -> Begründung oder None (Patentregister)
 
     def _meta_key(self, account: str) -> str:
         return f"production:{account}"
@@ -39,12 +40,16 @@ class Production:
             "recipes": sorted(self._allowed[account]),
         }))
 
-    def register(self, account: str, labor_per_tick: int, recipes: tuple[str, ...] | list[str]) -> None:
-        """Firma anmelden. Gespeicherter Zustand hat Vorrang vor der Konfiguration."""
+    def register(self, account: str, labor_per_tick: int, recipes: tuple[str, ...] | list[str],
+                 force: bool = False) -> None:
+        """Firma anmelden. Gespeicherter Zustand hat Vorrang vor der Konfiguration
+        (``force``: Neugründung in einem freien Platz überschreibt ihn)."""
         with self._lock:
-            raw = self.ledger.get_meta(self._meta_key(account))
+            raw = None if force else self.ledger.get_meta(self._meta_key(account))
             if raw:
                 data = json.loads(raw)
+                if data.get("released"):       # Firma ist insolvent, der Platz ist frei
+                    return
                 self._capacity[account] = int(data["capacity"])
                 self._allowed[account] = {r for r in data["recipes"] if r in self.recipes}
             else:
@@ -54,6 +59,18 @@ class Production:
 
     def is_registered(self, account: str) -> bool:
         return account in self._capacity
+
+    def release(self, account: str) -> None:
+        """Insolvenz: Firma abmelden (Anlagen, Rezepte, Belegschaft). Der Platz bleibt bis zur Neugründung frei."""
+        with self._lock:
+            for d in (self._capacity, self._allowed, self._workforce, self._pool):
+                d.pop(account, None)
+            self.ledger.set_meta(self._meta_key(account), json.dumps({"released": True}))
+
+    def producers(self, product: str) -> list[str]:
+        """Alle Firmen, die ein Rezept für dieses Produkt freigeschaltet haben (Wettbewerb)."""
+        return sorted(a for a, ids in self._allowed.items()
+                      if any(r in self.recipes and self.recipes[r].product == product for r in ids))
 
     def facility_capacity(self, account: str) -> int:
         """Größe der Anlagen: so viel Arbeit pro Tick wäre mit voller Belegschaft möglich."""
@@ -116,6 +133,8 @@ class Production:
             raise ProductionError(f"unbekanntes Rezept: {recipe_id}")
         if recipe_id not in self._allowed.get(account, set()):
             raise ProductionError(f"Rezept {recipe_id} ist für {account} nicht freigeschaltet")
+        if self.patent_guard and (why := self.patent_guard(account, recipe.product, tick)):
+            raise ProductionError(why)
         if isinstance(runs, bool) or not isinstance(runs, int) or runs <= 0:
             raise ProductionError("runs muss eine ganze Zahl > 0 sein")
         with self._lock:

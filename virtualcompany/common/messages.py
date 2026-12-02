@@ -54,6 +54,8 @@ T_APPLY = "apply"          # {city, people: [{id, min_wage, skill}]}: arbeitslos
 T_QUIT = "quit"            # {city, ids}: Bürger kündigen
 T_ANSWER = "answer"        # {ask_id, agent, text, activity}: Antwort einer Person auf eine Frage
 T_ASSIGN = "assign"        # {machine, hostname}: Rechner fragt, welche Rolle er in der Welt bekommt
+T_PATENT = "patent"        # {account, action: file|offer|license|status, product, fee}: Patentregister
+T_FOUND_FIRM = "found_firm"  # {city, citizen, name, product, savings, loan}: Bürger gründet in einem freien Platz
 
 # --- Nachrichtentypen Master -> Knoten ------------------------------------------
 T_TICK = "tick"
@@ -67,6 +69,10 @@ T_TRADES = "trades"
 T_PAYROLL = "payroll"      # Master -> Stadt: {city, paid: {id: Netto}, employed: {id: Firma}}
 T_ASK = "ask"              # Master -> Knoten: {ask_id, agent, question} Frage an eine Person
 T_ASSIGNMENT = "assignment"  # Master -> Rechner: Rolle (node, role) und Weltkonfiguration
+T_CATALOG = "catalog"      # Master -> Knoten: {goods: [...], recipes: [...]} neu in den Katalog/die Welt aufgenommen
+T_VACANCY = "vacancy"      # Master -> Stadt: {slots: [{firm, node, since}], min_capital}: freie Firmenplätze
+T_FOUNDED = "founded"      # Master -> Firmen-Knoten: {firm, name, founder, recipes, capital}: neue Firma im Platz
+T_INSOLVENT = "insolvent"  # Master -> Firmen-Knoten: {firm, reason}: Insolvenzverfahren eröffnet, Platz frei
 
 
 def now_iso() -> str:

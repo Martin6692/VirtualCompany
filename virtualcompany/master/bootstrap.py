@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from virtualcompany.common.config import Config
 from virtualcompany.master.broker import Broker, make_broker
+from virtualcompany.common import messages as m
+from virtualcompany.master.catalog import Catalog
 from virtualcompany.master.events import EventManager
+from virtualcompany.master.insolvency import Insolvency
+from virtualcompany.master.patents import PatentRegister
 from virtualcompany.master.ideas import IdeaReviewer
 from virtualcompany.master.ledger import SYSTEM_STATE, Ledger
 from virtualcompany.master.logs import LogBuffer
@@ -22,5 +26,29 @@ def build_world(config: Config, db_path: str | None = None, broker: Broker | Non
                          sink_account=SYSTEM_STATE)
     events = EventManager(config.event_types, market, state_account=SYSTEM_STATE)
     world = World(config, ledger, broker, market, production, ideas, events, LogBuffer())
+    # Materialkatalog zuerst: aktivierte Materialien müssen in der Konfiguration stehen, bevor die Firmen
+    # ihren gespeicherten Zustand (freigeschaltete Rezepte) laden
+    catalog = Catalog(config)
+    catalog.bind(ledger, market, on_activated=lambda goods, recipes: _announce_catalog(world, goods, recipes))
+    catalog.restore()
     world.setup()
+
+    # Patente, Insolvenz (Hooks: Ideen, Produktion, Welttakt)
+    patents = PatentRegister(ledger, production, SYSTEM_STATE,
+                             known_products=lambda p: p in catalog.materials or p in config.goods)
+    production.patent_guard = patents.blocked
+    ideas.catalog, ideas.patents = catalog, patents
+    world.catalog, world.patents = catalog, patents
+    world.insolvency = Insolvency(world)
+    world.insolvency.restore()
     return world
+
+
+def _announce_catalog(world: World, goods, recipes) -> None:
+    """Neu aufgenommene Güter und Rezepte allen Knoten melden (Clients haben eine eigene Konfiguration)."""
+    data = {"goods": [{"id": g.id, "name": g.name, "unit": g.unit, "base_price": g.base_price, "need": g.need}
+                      for g in goods],
+            "recipes": [{"id": r.id, "name": r.name, "product": r.product, "output": r.output, "labor": r.labor,
+                         "inputs": r.inputs, "unlock_cost": r.unlock_cost} for r in recipes]}
+    for node in sorted(set(world.owners.values())):
+        world.broker.publish(m.ch_reply(node), m.make_message(m.T_CATALOG, "master", data, world.tick))
