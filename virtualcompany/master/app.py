@@ -127,6 +127,34 @@ def create_app(world: World) -> Flask:
             return fail(str(e))
         return ok()
 
+    @app.post("/api/ask")
+    def ask_person():
+        """Frage an eine Person. Body: {"node": "client-2", "agent": "chef", "question": "..."}"""
+        body = request.get_json(silent=True) or {}
+        try:
+            ask_id = world.ask(str(body.get("node", "")), str(body.get("agent", "")), str(body.get("question", "")))
+        except KeyError as e:
+            return fail(str(e), 404)
+        except ConnectionError as e:
+            return fail(str(e), 503)
+        except ValueError as e:
+            return fail(str(e))
+        return jsonify({"ok": True, "ask_id": ask_id})
+
+    @app.get("/api/chat")
+    def chat_history():
+        return jsonify(world.conversation(request.args.get("node", ""), request.args.get("agent", "")))
+
+    @app.post("/api/machines/<machine>/assign")
+    def machine_assign(machine: str):
+        """Einem Rechner einen Platz zuteilen. Body: {"node": "client-2"} oder {"node": null} zum Freigeben."""
+        body = request.get_json(silent=True) or {}
+        try:
+            world.assign(machine, body.get("node") or None)
+        except KeyError as e:
+            return fail(str(e), 404)
+        return ok()
+
     @app.errorhandler(404)
     def not_found(_e):
         if request.path.startswith("/api/"):

@@ -49,6 +49,11 @@ T_PRODUCE = "produce"      # {account, recipe, runs}
 T_CONSUME = "consume"      # {account, good, qty, memo}
 T_TRANSFER = "transfer"    # {from, to, amount, memo}
 T_IDEA = "idea"            # {account, kind, title, ...}
+T_JOBS = "jobs"            # {account, slots, wage}: Firma schreibt Stellen aus (Lohn je Beschäftigtem und Tick)
+T_APPLY = "apply"          # {city, people: [{id, min_wage, skill}]}: arbeitslose Bürger bewerben sich
+T_QUIT = "quit"            # {city, ids}: Bürger kündigen
+T_ANSWER = "answer"        # {ask_id, agent, text, activity}: Antwort einer Person auf eine Frage
+T_ASSIGN = "assign"        # {machine, hostname}: Rechner fragt, welche Rolle er in der Welt bekommt
 
 # --- Nachrichtentypen Master -> Knoten ------------------------------------------
 T_TICK = "tick"
@@ -59,6 +64,9 @@ T_ORDER_CLOSED = "order_closed"  # Order abgelaufen oder verworfen
 T_CONTROL = "control"
 T_EVENT = "event"
 T_TRADES = "trades"
+T_PAYROLL = "payroll"      # Master -> Stadt: {city, paid: {id: Netto}, employed: {id: Firma}}
+T_ASK = "ask"              # Master -> Knoten: {ask_id, agent, question} Frage an eine Person
+T_ASSIGNMENT = "assignment"  # Master -> Rechner: Rolle (node, role) und Weltkonfiguration
 
 
 def now_iso() -> str:

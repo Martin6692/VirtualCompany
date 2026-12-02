@@ -50,6 +50,26 @@
       <ul id="events" class="list"></ul>
     </section>
 
+    <section class="card wide" id="people-card" hidden>
+      <h2>Personen – was tun sie gerade? Fragen Sie nach.</h2>
+      <div class="people-grid">
+        <ul id="persons" class="persons"></ul>
+        <div id="chat" class="chat" hidden>
+          <div class="chat-head"><strong id="chat-name"></strong> <span id="chat-role" class="muted"></span>
+            <div id="chat-activity" class="muted"></div></div>
+          <div id="chat-log" class="chat-log"></div>
+          <form id="chat-form" class="chat-form" autocomplete="off">
+            <input id="chat-input" type="text" maxlength="500" placeholder="Frage an diese Person …">
+            <button type="submit">Fragen</button>
+          </form>
+        </div>
+      </div>
+      <form id="citizen-form" class="chat-form" hidden>
+        <input id="citizen-no" type="number" min="1" placeholder="Bürger-Nr." style="width:8rem">
+        <button type="submit">Bürger suchen</button>
+      </form>
+    </section>
+
     <section class="card wide">
       <h2>Was passiert</h2>
       <ol id="logs" class="logs"></ol>

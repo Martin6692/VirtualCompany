@@ -88,6 +88,18 @@ class Planner:
         revenue = prices.get(r.product, self.config.goods[r.product].base_price) * r.output
         return (revenue - self.run_cost(r, prices, wage)) / max(1, revenue)
 
+    def value_added_per_labor(self, allowed: list[str], prices: dict[str, int]) -> float:
+        """Was eine Arbeitseinheit höchstens einbringt (Erlös minus Zutaten): Obergrenze für Löhne."""
+        best = 0.0
+        for rid in allowed:
+            r = self.recipes.get(rid)
+            if r is None or r.labor <= 0:
+                continue
+            revenue = prices.get(r.product, self.config.goods[r.product].base_price) * r.output
+            inputs = sum(prices.get(g, self.config.goods[g].base_price) * q for g, q in r.inputs.items())
+            best = max(best, (revenue - inputs) / r.labor)
+        return best
+
     def final_goods(self, allowed: list[str]) -> list[str]:
         """Endprodukte: werden von keinem eigenen Rezept als Zutat gebraucht (oder stillen ein Bedürfnis)."""
         used = {g for rid in allowed if rid in self.recipes for g in self.recipes[rid].inputs}

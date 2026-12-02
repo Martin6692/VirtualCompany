@@ -27,9 +27,12 @@ class OllamaClient:
         self.timeout = timeout
         self.temperature = temperature
 
-    def chat(self, messages: list[dict[str, str]]) -> str:
-        body = json.dumps({"model": self.model, "messages": messages, "stream": False, "format": "json",
-                           "options": {"temperature": self.temperature}}).encode()
+    def chat(self, messages: list[dict[str, str]], json_mode: bool = True) -> str:
+        payload = {"model": self.model, "messages": messages, "stream": False,
+                   "options": {"temperature": self.temperature}}
+        if json_mode:
+            payload["format"] = "json"
+        body = json.dumps(payload).encode()
         req = urllib.request.Request(f"{self.url}/api/chat", data=body,
                                      headers={"Content-Type": "application/json"})
         # Keine Proxys: das Intranet wird direkt angesprochen

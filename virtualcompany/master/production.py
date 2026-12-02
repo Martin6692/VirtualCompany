@@ -26,7 +26,8 @@ class Production:
         self.recipes = recipes
         self._capacity: dict[str, int] = {}
         self._allowed: dict[str, set[str]] = {}
-        self._used: dict[str, tuple[int, int]] = {}  # Konto -> (tick, verbrauchte Arbeit)
+        self._workforce: dict[str, int] = {}          # Konto -> Arbeitseinheiten aus der Belegschaft (Arbeitsmarkt)
+        self._pool: dict[str, tuple[int, int]] = {}  # Konto -> (tick, verfügbare Arbeit inkl. Vorrat)
         self._lock = threading.RLock()
 
     def _meta_key(self, account: str) -> str:
@@ -54,21 +55,50 @@ class Production:
     def is_registered(self, account: str) -> bool:
         return account in self._capacity
 
-    def capacity(self, account: str) -> int:
+    def facility_capacity(self, account: str) -> int:
+        """Größe der Anlagen: so viel Arbeit pro Tick wäre mit voller Belegschaft möglich."""
         return self._capacity.get(account, 0)
+
+    def set_workforce(self, account: str, units: int) -> None:
+        """Mit Arbeitsmarkt begrenzt die Belegschaft die Arbeit pro Tick."""
+        self._workforce[account] = max(0, int(units))
+
+    def has_workforce(self, account: str) -> bool:
+        return account in self._workforce
+
+    def capacity(self, account: str) -> int:
+        """Tatsächlich verfügbare Arbeit pro Tick (Anlagen, begrenzt durch die Belegschaft)."""
+        cap = self._capacity.get(account, 0)
+        wf = self._workforce.get(account)
+        return cap if wf is None else min(cap, wf)
 
     def allowed(self, account: str) -> list[str]:
         return sorted(self._allowed.get(account, set()))
 
+    def _pool_limit(self, account: str) -> int:
+        """So viel Arbeit darf sich ansammeln: genug für den größten Durchlauf, mindestens zwei Ticks."""
+        biggest = max((self.recipes[r].labor for r in self._allowed.get(account, ()) if r in self.recipes),
+                      default=0)
+        return max(2 * self.capacity(account), biggest)
+
     def labor_left(self, account: str, tick: int) -> int:
-        used_tick, used = self._used.get(account, (tick, 0))
-        if used_tick != tick:
-            used = 0
-        return max(0, self.capacity(account) - used)
+        """Freie Arbeit in diesem Tick. Nicht genutzte Arbeit bleibt (begrenzt) für spätere Ticks erhalten,
+        damit auch ein Durchlauf, der mehr Arbeit braucht als ein Tick liefert, nach ein paar Ticks läuft."""
+        with self._lock:
+            cap = self.capacity(account)
+            last = self._pool.get(account)
+            if last is None:
+                self._pool[account] = (tick, cap)
+                return cap
+            last_tick, avail = last
+            if tick != last_tick:
+                avail = min(self._pool_limit(account), avail + cap * (tick - last_tick))
+                self._pool[account] = (tick, avail)
+            return max(0, avail)
 
     def add_capacity(self, account: str, labor: int) -> None:
         with self._lock:
-            self._capacity[account] = self.capacity(account) + int(labor)
+            self._capacity[account] = self._capacity.get(account, 0) + int(labor)
             self._save(account)
 
     def unlock(self, account: str, recipe_id: str) -> None:
@@ -99,6 +129,5 @@ class Production:
                 self.ledger.produce(account, inputs, outputs, memo=f"{runs}x {recipe.name}", tick=tick)
             except InsufficientGoods as e:
                 raise ProductionError(str(e)) from e
-            used_tick, used = self._used.get(account, (tick, 0))
-            self._used[account] = (tick, (used if used_tick == tick else 0) + need)
+            self._pool[account] = (tick, left - need)
             return outputs

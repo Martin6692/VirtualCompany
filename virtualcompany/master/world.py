@@ -14,9 +14,12 @@ Ein Knoten darf nur über die Konten verfügen, die ihm laut Konfiguration gehö
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
+import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
@@ -26,6 +29,7 @@ from virtualcompany.common.config import Config
 from virtualcompany.master.broker import Broker
 from virtualcompany.master.events import EventManager
 from virtualcompany.master.ideas import IdeaReviewer
+from virtualcompany.master.labor import CityPayroll, LaborMarket
 from virtualcompany.master.ledger import SYSTEM_BANK, SYSTEM_STATE, Ledger, LedgerError
 from virtualcompany.master.logs import LogBuffer
 from virtualcompany.master.market import ClearingResult, Market, OrderRejected
@@ -61,7 +65,8 @@ class NodeInfo:
 
 class World:
     def __init__(self, config: Config, ledger: Ledger, broker: Broker, market: Market,
-                 production: Production, ideas: IdeaReviewer, events: EventManager, logs: LogBuffer):
+                 production: Production, ideas: IdeaReviewer, events: EventManager, logs: LogBuffer,
+                 labor: LaborMarket | None = None):
         self.config = config
         self.ledger = ledger
         self.broker = broker
@@ -70,6 +75,7 @@ class World:
         self.ideas = ideas
         self.events = events
         self.logs = logs
+        self.labor = labor or LaborMarket(ledger, config, production)
 
         self.tick = int(ledger.get_meta("tick", "0") or 0)
         self.running = False
@@ -86,6 +92,9 @@ class World:
             self.owners[c.households_account] = c.node
             self.nodes.setdefault(c.node, NodeInfo(c.node, role="city"))
 
+        self.chats: dict[tuple[str, str], deque[dict[str, Any]]] = {}   # (Knoten, Person) -> Gespräch
+        self._pending_asks: dict[str, tuple[str, str, float]] = {}      # ask_id -> (Knoten, Person, Zeit)
+        self.machines: dict[str, dict[str, Any]] = {}   # Rechner-ID -> Angaben (Name, Hardware, zuletzt gesehen)
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -139,6 +148,7 @@ class World:
             self.tick += 1
             tick = self.tick
             result = self.market.clear(tick)
+            payroll = self.labor.step(tick)
             ended = self.events.expire(tick)
             self.ledger.set_meta("tick", str(tick))
             if tick % INVARIANT_EVERY == 0:
@@ -152,6 +162,7 @@ class World:
             self.broker.publish(m.CH_EVENT, m.make_message(
                 m.T_EVENT, "master", {"action": "ended", "event": ev.to_dict()}, tick))
         self._notify_clearing(result, tick)
+        self._notify_payroll(payroll, tick)
         self.broker.publish(m.CH_TICK, m.make_message(m.T_TICK, "master", tick_data, tick))
         self._publish_accounts(tick)
         return tick
@@ -187,13 +198,26 @@ class World:
                 self.broker.publish(m.ch_reply(node), m.make_message(
                     m.T_ORDER_CLOSED, "master", {"order": order.to_dict(), "reason": reason}, tick))
 
+    def _notify_payroll(self, payroll: dict[str, CityPayroll], tick: int) -> None:
+        for c in self.config.cities:
+            pr = payroll.get(c.id)
+            if pr is None or not self.labor.openings:
+                continue
+            self.broker.publish(m.ch_reply(c.node), m.make_message(m.T_PAYROLL, "master", {
+                "city": c.id, "paid": {str(k): v for k, v in pr.paid.items()},
+                "employed": {str(k): v for k, v in pr.employed.items()},
+                "wages": {str(k): v for k, v in pr.wages.items()}, "tax": pr.tax, "gross": pr.gross}, tick))
+
     def _account_view(self, account: str, tick: int) -> dict[str, Any]:
         acc = self.ledger.account(account)
         view = {"name": acc["name"], "kind": acc["kind"], "balance": acc["balance"],
                 "holdings": self.ledger.holdings(account),
                 "open_orders": [o.to_dict() for o in self.market.open_orders(account)]}
         if self.production.is_registered(account):
+            if self.labor.openings or self.production.has_workforce(account):
+                view["labor"] = self.labor.firm_view(account)
             view.update({"labor_capacity": self.production.capacity(account),
+                         "labor_facility": self.production.facility_capacity(account),
                          "labor_left": self.production.labor_left(account, tick),
                          "recipes": self.production.allowed(account)})
         return view
@@ -246,9 +270,148 @@ class World:
             raise PermissionError(f"Knoten {node.id} darf nicht über Konto {account} verfügen")
         return account
 
+    # --- Gespräche mit Personen ------------------------------------------------
+    ASK_TIMEOUT = 180.0
+    MAX_PENDING_ASKS = 30
+
+    def _chat(self, node: str, agent: str) -> deque:
+        return self.chats.setdefault((node, agent), deque(maxlen=60))
+
+    def ask(self, node_id: str, agent: str, question: str) -> str:
+        """Frage einer Person im Browser an eine Person auf einem Knoten weiterleiten."""
+        question = str(question).strip()
+        agent = str(agent).strip()
+        if not question or not agent:
+            raise ValueError("Frage und Person fehlen")
+        if len(question) > 500 or len(agent) > 100:
+            raise ValueError("Frage oder Kennung zu lang")
+        now = time.time()
+        with self._lock:
+            node = self.nodes.get(node_id)
+            if node is None:
+                raise KeyError(f"unbekannter Knoten: {node_id}")
+            if not node.online(now):
+                raise ConnectionError(f"Knoten {node_id} ist offline")
+            for k in [k for k, (_n, _a, t) in self._pending_asks.items() if now - t > self.ASK_TIMEOUT]:
+                _n, a, _t = self._pending_asks.pop(k)
+                self._chat(_n, a).append({"role": "system", "text": "Keine Antwort erhalten.", "tick": self.tick})
+            if len(self._pending_asks) >= self.MAX_PENDING_ASKS:
+                raise ConnectionError("Zu viele offene Fragen, bitte kurz warten")
+            ask_id = uuid.uuid4().hex[:12]
+            self._pending_asks[ask_id] = (node_id, agent, now)
+            self._chat(node_id, agent).append({"role": "user", "text": question, "tick": self.tick})
+        self.broker.publish(m.ch_reply(node_id), m.make_message(
+            m.T_ASK, "master", {"ask_id": ask_id, "agent": agent, "question": question}, self.tick))
+        return ask_id
+
+    def conversation(self, node_id: str, agent: str) -> dict[str, Any]:
+        with self._lock:
+            msgs = list(self.chats.get((node_id, agent), ()))
+            pending = any(n == node_id and a == agent for n, a, _t in self._pending_asks.values())
+        return {"node": node_id, "agent": agent, "messages": msgs, "pending": pending}
+
+    def _on_answer(self, node: NodeInfo, data: dict[str, Any]) -> None:
+        ask = self._pending_asks.pop(str(data.get("ask_id", "")), None)
+        node_id, agent = (ask[0], ask[1]) if ask else (node.id, str(data.get("agent", "")))
+        if node_id != node.id:      # ein Knoten darf nur auf Fragen an sich selbst antworten
+            return
+        self._chat(node_id, agent).append({
+            "role": "agent", "text": str(data.get("text", ""))[:1000], "tick": self.tick,
+            "source": str(data.get("source", "")), "activity": str(data.get("activity", ""))[:200]})
+
+    # --- Zuteilung der Rechner -------------------------------------------------
+    def slots(self) -> list[tuple[str, str]]:
+        """Alle Plätze der Welt (Knoten, Rolle) in fester Reihenfolge: erst Firmen, dann Stadt-Knoten."""
+        out: list[tuple[str, str]] = [(f.node, "firm") for f in self.config.firms]
+        for c in self.config.cities:
+            if (c.node, "city") not in out:
+                out.append((c.node, "city"))
+        return out
+
+    def assignments(self) -> dict[str, str]:
+        try:
+            return dict(json.loads(self.ledger.get_meta("assignments", "{}") or "{}"))
+        except ValueError:
+            return {}
+
+    def _save_assignments(self, asg: dict[str, str]) -> None:
+        self.ledger.set_meta("assignments", json.dumps(asg))
+
+    def _entities(self, node: str) -> list[str]:
+        return ([f.id for f in self.config.firms if f.node == node] +
+                [c.id for c in self.config.cities if c.node == node])
+
+    def _assignment_message(self, machine: str, node: str | None, error: str = "") -> dict[str, Any]:
+        role = dict(self.slots()).get(node or "", "")
+        data = {"ok": bool(node), "machine": machine, "node": node, "role": role,
+                "entities": self._entities(node) if node else [], "error": error,
+                "config": self.config.raw_text if node else ""}
+        return m.make_message(m.T_ASSIGNMENT, "master", data, self.tick)
+
+    def _handle_assign(self, machine: str, data: dict[str, Any]) -> None:
+        with self._lock:
+            info = self.machines.setdefault(machine, {})
+            info.update({"hostname": str(data.get("hostname", ""))[:100], "last_seen": time.time(),
+                         "hardware": dict(data.get("hardware") or {})})
+            valid = dict(self.slots())
+            asg = {k: v for k, v in self.assignments().items() if v in valid}
+            node = asg.get(machine)
+            if node is None:
+                free = [n for n, _ in self.slots() if n not in asg.values()]
+                if free:
+                    node = asg[machine] = free[0]
+                    self._save_assignments(asg)
+                    self.logs.add("master", f"Rechner {info['hostname'] or machine} bekommt die Rolle {node} "
+                                            f"({valid[node]})", tick=self.tick)
+            info["node"] = node
+            reply = self._assignment_message(machine, node,
+                                             "" if node else "alle Plätze der Welt sind vergeben")
+        self.broker.publish(m.ch_reply(machine), reply)
+
+    def assign(self, machine: str, node: str | None) -> None:
+        """Leitstelle: einem Rechner einen Platz zuweisen (Platz wird dem bisherigen Rechner entzogen)
+        oder die Zuteilung aufheben (node=None)."""
+        with self._lock:
+            valid = dict(self.slots())
+            if node is not None and node not in valid:
+                raise KeyError(f"unbekannter Platz: {node}")
+            if machine not in self.machines and machine not in self.assignments():
+                raise KeyError(f"unbekannter Rechner: {machine}")
+            asg = {k: v for k, v in self.assignments().items() if v in valid}
+            evicted = [k for k, v in asg.items() if v == node and k != machine] if node else []
+            for k in evicted:
+                del asg[k]
+            asg.pop(machine, None)
+            if node:
+                asg[machine] = node
+            self._save_assignments(asg)
+            for k in [machine, *evicted]:
+                self.machines.setdefault(k, {})["node"] = asg.get(k)
+            replies = {k: self._assignment_message(k, asg.get(k), "" if asg.get(k) else "nicht mehr zugeteilt")
+                       for k in [machine, *evicted]}
+            self.logs.add("master", f"Zuteilung: {machine} -> {node or 'nichts'}", tick=self.tick)
+        for k, reply in replies.items():
+            self.broker.publish(m.ch_reply(k), reply)
+
+    def machine_list(self, now: float) -> list[dict[str, Any]]:
+        asg = self.assignments()
+        out = []
+        for mid in sorted(set(self.machines) | set(asg)):
+            info = self.machines.get(mid, {})
+            node = asg.get(mid)
+            n = self.nodes.get(node) if node else None
+            out.append({"machine": mid, "hostname": info.get("hostname", ""), "node": node,
+                        "role": dict(self.slots()).get(node or "", ""), "hardware": info.get("hardware", {}),
+                        "online": bool(n and n.online(now)),
+                        "seen": round(now - info["last_seen"], 1) if info.get("last_seen") else None})
+        return out
+
     def _on_message(self, channel: str, msg: dict[str, Any]) -> None:
         sender, typ, data = msg["sender"], msg["type"], msg.get("data") or {}
         if sender == "master":
+            return
+        if typ == m.T_ASSIGN:
+            self._handle_assign(sender, data)
             return
         with self._lock:
             node = self.nodes.setdefault(sender, NodeInfo(sender))
@@ -310,6 +473,25 @@ class World:
             tx = self.ledger.transfer(src, dst, int(data["amount"]), kind="transfer",
                                       memo=str(data.get("memo", ""))[:200], tick=tick)
             return {"ok": True, "transaction": tx}
+        if typ == m.T_ANSWER:
+            self._on_answer(node, data)
+            return None
+        if typ == m.T_JOBS:
+            acc = self._own(node, data["account"])
+            self.labor.post_jobs(acc, int(data["slots"]), int(data["wage"]), tick)
+            return None
+        if typ == m.T_APPLY:
+            city = str(data["city"])
+            if self.owners.get(city) != node.id:
+                raise PermissionError(f"Knoten {node.id} darf nicht für {city} sprechen")
+            self.labor.apply(city, list(data.get("people", [])), tick)
+            return None
+        if typ == m.T_QUIT:
+            city = str(data["city"])
+            if self.owners.get(city) != node.id:
+                raise PermissionError(f"Knoten {node.id} darf nicht für {city} sprechen")
+            self.labor.quit(city, [int(i) for i in data.get("ids", [])])
+            return None
         if typ == m.T_IDEA:
             acc = self._own(node, data["account"])
             res = self.ideas.review(acc, data, tick)
@@ -384,6 +566,9 @@ class World:
                 "ticks_per_second": self.ticks_per_second,
                 "firms": [self._firm_view(f, now) for f in self.config.firms],
                 "cities": [self._city_view(c, now) for c in self.config.cities],
+                "labor": self.labor.summary(),
+                "machines": self.machine_list(now),
+                "free_slots": [n for n, _ in self.slots() if n not in self.assignments().values()],
                 "money": {"system": system, "circulation": circulation,
                           "total": self.ledger.total_money(), "problems": self.invariant_problems},
                 "market": self.market.snapshot(),

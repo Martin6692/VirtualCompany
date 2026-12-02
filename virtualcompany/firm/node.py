@@ -17,6 +17,7 @@ from typing import Any
 
 from virtualcompany.common import messages as m
 from virtualcompany.common.config import Config, FirmConfig
+from virtualcompany.common.persona import Persona
 from virtualcompany.firm.agents import Worker, make_workers
 from virtualcompany.firm.memory import FirmMemory
 from virtualcompany.firm.planner import Planner, SalesTracker
@@ -29,16 +30,14 @@ log = logging.getLogger(__name__)
 REVIEW_EVERY = 24
 EMA = 1 / 24
 PRICE_UP, PRICE_DOWN = 1.03, 0.96
-IDLE_WAGE_SHARE = 0.3         # ungenutzte Arbeitskapazität wird zu diesem Anteil bezahlt (Bereitschaft)
-WAGE_RESERVE_TICKS = 24       # so viele Ticks Lohn sollen auf dem Konto liegen, sonst Lohnkürzung
 
 
 class FirmNode(NodeBase):
     role = "firm"
 
     def __init__(self, broker: Broker, firm: FirmConfig, config: Config, strategist=None,
-                 memory: FirmMemory | None = None, async_reviews: bool = True):
-        super().__init__(broker, firm.node, config)
+                 memory: FirmMemory | None = None, async_reviews: bool = True, llm=None):
+        super().__init__(broker, firm.node, config, llm=llm)
         self.firm = firm
         self.planner = Planner(config)
         self.strategist = strategist or RuleStrategist(config)
@@ -46,7 +45,13 @@ class FirmNode(NodeBase):
         self.async_reviews = async_reviews
         self.workers: list[Worker] = make_workers(firm.workers)
         self.chef_paused = False
-        self.wage = config.reference_wage
+        self.wpl = config.workers_per_labor
+        self.wage_worker = max(1, config.reference_wage // self.wpl)   # Lohn je Beschäftigtem und Tick
+        self.wage = self.wage_worker * self.wpl                         # Kosten je Arbeitseinheit
+        self.target_units: int | None = None                           # gewünschte Belegschaft in Arbeitseinheiten
+        self.util_ema = 0.0
+        self._last_wage_change = 0
+        self._last_slot_change = 0
 
         self.sales = SalesTracker()
         self.prices_ask: dict[str, int] = {}
@@ -69,6 +74,55 @@ class FirmNode(NodeBase):
 
     def stop(self) -> None:
         self.memory.save()
+
+    # --- Gespräche ---------------------------------------------------------------
+    def _goods(self, holdings: dict[str, int]) -> str:
+        return ", ".join(f"{q} {self.config.goods[g].name}" for g, q in holdings.items() if q > 0) or "nichts"
+
+    def persona(self, agent: str) -> Persona | None:
+        acc = self.last_acc or {}
+        lab = acc.get("labor") or {}
+        balance = eur(acc.get("balance", 0))
+        if agent == "chef":
+            goals = self.memory.goals
+            prices = ", ".join(f"{self.config.goods[g].name} {eur(p)}" for g, p in sorted(self.prices_ask.items())) or "noch keine"
+            facts = [f"Ich bin der Chef von {self.firm.name} und lenke die Firma.",
+                     f"Kontostand: {balance}. Gewinn der letzten 24 Stunden: {eur(self._profit_day())}.",
+                     f"Lager: {self._goods(acc.get('holdings', {}))}.",
+                     f"Meine Verkaufspreise: {prices}.",
+                     f"Beschäftigte: {lab.get('employees', 0)} von {lab.get('slots', 0)} Stellen, Lohn "
+                     f"{eur(self.wage_worker)} je Stunde und Beschäftigtem.",
+                     f"Auslastung: {self.util_ema:.0%}.",
+                     "Meine Ziele: " + ("; ".join(goals) if goals else "Gewinn machen und die Firma stärken") + ".",
+                     "Zuletzt gelernt: " + ("; ".join(self.memory.recent("lessons", 2)) or "noch nichts") + ".",
+                     "Mein letzter Rückblick: " + (self.last_review.note if self.last_review else "noch keiner") + "."]
+            activity = ("angehalten" if self.chef_paused else
+                        (goals[0] if goals else "den nächsten Schritt planen"))
+            topics = {"tun": f"Gerade bin ich dabei: {goals[0] if goals else 'Gewinn machen'}.",
+                      "geld": f"Unser Kontostand ist {balance}, der Gewinn der letzten 24 Stunden {eur(self._profit_day())}.",
+                      "arbeit": f"Bei uns arbeiten {lab.get('employees', 0)} Leute, wir zahlen {eur(self.wage_worker)} die Stunde.",
+                      "preis": f"Unsere Preise: {prices}.",
+                      "lager": f"Im Lager liegen {self._goods(acc.get('holdings', {}))}.",
+                      "ziel": "Meine Ziele: " + ("; ".join(goals) if goals else "Gewinn machen") + ".",
+                      "stimmung": f"Wir sind zu {self.util_ema:.0%} ausgelastet, Kontostand {balance}."}
+            return Persona("chef", "Chef", f"Chef von {self.firm.name}", activity, facts, topics)
+        for w in self.workers:
+            if agent in (w.name, w.label):
+                facts = [f"Ich bin {w.name} und arbeite in der Firma {self.firm.name} im Bereich {w.role}.",
+                         f"Aktuelle Aufgabe: {w.current}.", f"Erledigte Aufträge: {w.done}, fehlgeschlagene: {w.failed}.",
+                         f"Lager der Firma: {self._goods(acc.get('holdings', {}))}."]
+                return Persona(w.name, w.name, f"Mitarbeiter ({w.role}) bei {self.firm.name}", w.current, facts,
+                               {"tun": f"Gerade bin ich dabei: {w.current}.", "arbeit": f"Ich bin im Bereich {w.role}; {w.done} Aufträge erledigt.",
+                                "lager": f"Im Lager liegen {self._goods(acc.get('holdings', {}))}."})
+        return None
+
+    def people(self) -> list[dict[str, Any]]:
+        cards = []
+        for a in ["chef"] + [w.name for w in self.workers]:
+            p = self.persona(a)
+            if p:
+                cards.append(p.card())
+        return cards
 
     # --- Steuerung -------------------------------------------------------------
     def on_agent_control(self, agent: str, command: str | None) -> None:
@@ -168,7 +222,7 @@ class FirmNode(NodeBase):
             reserved_buy = self._place_buys(acc, plan.buy, trader)
             self._place_sells(expected, allowed, capacity, trader)
 
-        self._pay_wages(acc, capacity, plan.labor_planned, reserved_buy)
+        self._manage_labor(acc, capacity, plan, allowed)
         if tick % REVIEW_EVERY == 0:
             self._pay_profit_tax(acc, reserved_buy)
         if tick % REVIEW_EVERY == 0:
@@ -223,7 +277,7 @@ class FirmNode(NodeBase):
             budget -= qty * limit
             total += qty * limit
             if trader:
-                trader.current = f"kauft {qty} {self.config.goods[g].name} (max. {eur(limit)})"
+                trader.current = f"{qty} {self.config.goods[g].name} einkaufen (höchstens {eur(limit)})"
             self.send(m.T_ORDER, {"account": self.firm.id, "good": g, "side": "buy", "qty": qty,
                                   "limit": limit, "ttl": 1})
         return total
@@ -243,35 +297,46 @@ class FirmNode(NodeBase):
             self.offered[g] = qty
             self.send(m.T_ORDER, {"account": self.firm.id, "good": g, "side": "sell", "qty": qty,
                                   "limit": price, "ttl": 1})
-            lines.append(f"verkauft {qty} {self.config.goods[g].name} für {eur(price)}")
+            lines.append(f"{qty} {self.config.goods[g].name} verkaufen für {eur(price)}")
         if trader and lines:
             trader.current = "; ".join(lines)
-        elif trader and trader.current.startswith(("verkauft", "kauft")):
+        elif trader and trader.current.endswith(")") or "verkaufen" in trader.current:
             trader.current = "wartet auf Aufgaben"
 
-    # --- Löhne -----------------------------------------------------------------
-    def _pay_wages(self, acc: dict[str, Any], capacity: int, used: int, reserved_buy: int) -> None:
-        cities = self.config.cities
-        paid_labor = used + IDLE_WAGE_SHARE * max(0, capacity - used)
-        bill = int(paid_labor * self.wage)
-        if not cities or bill <= 0:
-            return
-        factor = max(0.4, min(1.0, acc["balance"] / (max(1, capacity * self.wage) * WAGE_RESERVE_TICKS)))
-        pay = min(int(bill * factor), max(0, acc["balance"] - reserved_buy))
-        if pay <= 0:
-            if self.tick % REVIEW_EVERY == 0:
-                self.log("Kein Geld für Löhne!", agent="chef", level="error")
-            return
-        total_citizens = sum(c.citizens for c in cities) or 1
-        paid = 0
-        for i, c in enumerate(cities):
-            share = pay - paid if i == len(cities) - 1 else int(pay * c.citizens / total_citizens)
-            if share > 0:
-                self.send(m.T_TRANSFER, {"from": self.firm.id, "to": c.households_account,
-                                         "amount": share, "memo": "Löhne"})
-                paid += share
-        if factor < 0.99 and self.tick % REVIEW_EVERY == 0:
-            self.log(f"Löhne gekürzt auf {factor:.0%}: Kasse knapp", agent="chef", level="warn")
+    # --- Personal und Löhne ----------------------------------------------------
+    def _manage_labor(self, acc: dict[str, Any], capacity: int, plan, allowed: list[str]) -> None:
+        """Stellen ausschreiben: so viele Beschäftigte, wie die Auslastung rechtfertigt, zu einem
+        Lohn, der Bewerber anzieht, aber die Wertschöpfung nicht übersteigt. Den Lohn zahlt der Master."""
+        lab = acc.get("labor") or {}
+        facility = int(acc.get("labor_facility", capacity))
+        if self.target_units is None:
+            self.target_units = facility
+        self.target_units = max(1, min(self.target_units, facility))
+        tick = self.tick
+        self.util_ema += (min(2.0, plan.labor_planned / capacity if capacity else 1.0) - self.util_ema) / 6
+
+        if tick - self._last_slot_change >= 6:
+            short = any("nicht genug Arbeit" in n for n in plan.notes)
+            if (self.util_ema > 0.88 or short or capacity == 0) and self.target_units < facility:
+                self.target_units += 1
+                self._last_slot_change = tick
+            elif self.util_ema < 0.5 and capacity > 0 and self.target_units > 1:
+                self.target_units -= 1
+                self._last_slot_change = tick
+
+        benefit = self.config.reference_wage * self.config.unemployment_benefit / self.wpl
+        floor = max(1, int(benefit * 1.1))
+        if tick - self._last_wage_change >= 6 and lab:
+            if lab.get("employees", 0) < lab.get("slots", 0):
+                self.wage_worker = int(self.wage_worker * 1.04) + 1       # Stellen bleiben leer: mehr bieten
+            elif lab.get("applicants", 0) > 0:
+                self.wage_worker = int(self.wage_worker * 0.99)           # genug Bewerber: Lohn langsam senken
+            self._last_wage_change = tick
+        ceiling = int(self.planner.value_added_per_labor(allowed, self.prices) / self.wpl * 0.9)
+        self.wage_worker = max(floor, min(self.wage_worker, max(floor, ceiling)))
+        self.wage = self.wage_worker * self.wpl
+        self.send(m.T_JOBS, {"account": self.firm.id, "slots": self.target_units * self.wpl,
+                             "wage": self.wage_worker})
 
     def _pay_profit_tax(self, acc: dict[str, Any], reserved_buy: int) -> None:
         """Täglich ein Anteil des Überschusses über dem Startkapital an die Stadtkassen."""
@@ -302,7 +367,7 @@ class FirmNode(NodeBase):
         products = {self.config.recipes[r].product for r in allowed if r in self.config.recipes}
         return FirmContext(
             tick=self.tick, firm_id=self.firm.id, firm_name=self.firm.name, balance=acc["balance"],
-            holdings=dict(acc["holdings"]), capacity=int(acc.get("labor_capacity", 0)),
+            holdings=dict(acc["holdings"]), capacity=int(acc.get("labor_facility", acc.get("labor_capacity", 0))),
             utilization=self.utilization, allowed=allowed, prices=dict(self.prices), market=dict(self.market),
             sales_rate={g: self.sales.rate(g, self.tick) for g in products},
             sell_through={g: self.sell_through.get(g, 0.5) for g in products},
@@ -367,8 +432,10 @@ class FirmNode(NodeBase):
             tasks.append("Preise: " + ", ".join(
                 f"{self.config.goods[g].name} {eur(p)}" for g, p in sorted(self.prices_ask.items())))
         self.send(m.T_STATUS, {
-            "tasks": tasks, "agents": self.agent_names(), "brain": self.strategist.name,
+            "tasks": tasks, "agents": self.agent_names(), "brain": self.strategist.name, "people": self.people(),
             "goals": self.memory.goals, "utilization": round(self.utilization, 2),
+            "labor": {"employees": (acc.get("labor") or {}).get("employees", 0),
+                      "slots": (acc.get("labor") or {}).get("slots", 0), "wage_per_tick": self.wage_worker},
             "profit_day": self._profit_day(), "prices": dict(self.prices_ask),
             "sell_through": {g: round(v, 2) for g, v in self.sell_through.items()},
             "ideas": [{"title": i.get("title"), "kind": i.get("kind")} for i in (self.last_review.ideas

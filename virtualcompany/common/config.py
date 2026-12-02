@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -110,6 +110,8 @@ class Config:
     reference_wage: int = 250          # Cent pro Arbeitseinheit und Tick (Richtwert)
     income_tax: float = 0.10           # Anteil der Löhne, der an die Stadtkasse geht
     unemployment_benefit: float = 0.6  # Arbeitslosengeld als Anteil des Richtlohns
+    workers_per_labor: int = 3         # Beschäftigte je Arbeitseinheit pro Tick (Schichtbetrieb: 8 von 24 Stunden)
+    raw_text: str = ""                  # Originaltext der Konfiguration (der Master gibt ihn an Clients weiter)
     profit_tax: float = 0.3            # Anteil des Überschusses über dem Startkapital, der täglich an die Städte geht
 
 
@@ -130,9 +132,17 @@ def load_config(path: str | os.PathLike) -> Config:
     p = Path(path)
     if not p.exists():
         raise ConfigError(f"Konfigurationsdatei nicht gefunden: {p}")
-    with p.open("rb") as f:
-        raw = tomllib.load(f)
-    return parse_config(raw, source=p)
+    text = p.read_text(encoding="utf-8")
+    return replace(parse_config(tomllib.loads(text), source=p), raw_text=text)
+
+
+def load_config_text(text: str) -> Config:
+    """Konfiguration aus Text lesen (so bekommen Clients die Weltkonfiguration vom Master)."""
+    try:
+        raw = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"Weltkonfiguration ist kein gültiges TOML: {e}") from e
+    return replace(parse_config(raw), raw_text=text)
 
 
 def parse_config(raw: dict, source: Path | None = None) -> Config:
@@ -269,4 +279,5 @@ def parse_config(raw: dict, source: Path | None = None) -> Config:
         income_tax=tax,
         unemployment_benefit=benefit,
         profit_tax=profit_tax,
+        workers_per_labor=max(1, int(w.get("workers_per_labor", 3))),
     )

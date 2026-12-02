@@ -170,6 +170,33 @@
     }
   }
 
+  function renderMachines() {
+    const lb = state.labor || {};
+    $("labor").textContent = `Arbeitsmarkt: ${lb.employed ?? 0} von ${lb.citizens ?? 0} Bürgern in Arbeit ` +
+      `(Arbeitslosigkeit ${Math.round((lb.unemployment ?? 0) * 100)} %), Durchschnittslohn ` +
+      `${VC.money((lb.avg_wage ?? 0) * 24 / 3, state.currency)} am Tag, ${lb.openings ?? 0} offene Stellen.`;
+    const free = state.free_slots || [];
+    const body = $("machines");
+    // Auswahlfelder nicht neu zeichnen, solange eines geöffnet ist
+    if (body.querySelector("select:focus")) return;
+    body.innerHTML = (state.machines || []).map((m) => {
+      const hw = m.hardware || {};
+      const hwText = [hw.cpu, hw.cores ? `${hw.cores} Kerne` : "", hw.ram_gb ? `${hw.ram_gb} GB RAM` : "", hw.gpu]
+        .filter(Boolean).join(" · ");
+      const options = [`<option value="">– nicht zugeteilt –</option>`]
+        .concat([m.node, ...free].filter(Boolean).map((n) =>
+          `<option value="${VC.esc(n)}" ${n === m.node ? "selected" : ""}>${VC.esc(n)}</option>`)).join("");
+      return `<tr><td>${m.online ? "🟢" : "⚪"} ${VC.esc(m.hostname || m.machine)}<div class="small muted">${VC.esc(m.machine)}</div></td>
+        <td class="small">${VC.esc(hwText || "–")}</td>
+        <td>${VC.esc(m.node || "–")} <span class="muted small">${VC.esc(m.role)}</span></td>
+        <td><select data-machine="${VC.esc(m.machine)}" aria-label="Platz zuteilen">${options}</select></td></tr>`;
+    }).join("") || `<tr><td colspan="4" class="muted">Noch kein Rechner hat sich gemeldet.</td></tr>`;
+    body.querySelectorAll("select").forEach((sel) => {
+      sel.onchange = () => VC.post(`/api/machines/${encodeURIComponent(sel.dataset.machine)}/assign`,
+        { node: sel.value || null }).catch((e) => alert(e.message));
+    });
+  }
+
   function renderIdeas() {
     $("ideas").innerHTML = state.ideas.map((i) => `
       <li><span class="${i.accepted ? "good" : "bad"}">${i.accepted ? "✔" : "✘"}</span>
@@ -198,6 +225,7 @@
     renderMarket();
     renderEvents();
     renderNodes();
+    renderMachines();
     renderIdeas();
   }
 

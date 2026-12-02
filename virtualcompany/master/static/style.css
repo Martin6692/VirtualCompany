@@ -131,3 +131,19 @@ body.kiosk { font-size: 18px; }
 /* Anzeigebalken mit Warnstufen */
 .bar.warn > span { background: var(--warn, #d9a441); }
 .bar.bad > span { background: var(--bad, #d6584f); }
+
+/* Personen und Chatbox */
+.people-grid { display: grid; grid-template-columns: minmax(14rem, 1fr) 2fr; gap: 1rem; }
+@media (max-width: 800px) { .people-grid { grid-template-columns: 1fr; } }
+.persons { list-style: none; margin: 0; padding: 0; max-height: 22rem; overflow: auto; }
+.person { padding: 0.5rem 0.7rem; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+.person:hover { background: var(--bg); }
+.person.on { border-color: var(--accent); background: var(--bg); }
+.chat { display: flex; flex-direction: column; gap: 0.5rem; min-height: 14rem; }
+.chat-log { flex: 1; overflow: auto; max-height: 18rem; display: flex; flex-direction: column; gap: 0.4rem; padding: 0.3rem 0; }
+.msg { max-width: 85%; padding: 0.45rem 0.7rem; border-radius: 12px; background: var(--bg); line-height: 1.35; }
+.msg.user { align-self: flex-end; background: var(--accent); color: #0d1117; }
+.msg.system { align-self: center; color: var(--bad); }
+.chat-form { display: flex; gap: 0.5rem; margin-top: 0.4rem; }
+.chat-form input { flex: 1; padding: 0.5rem 0.7rem; border-radius: 8px; border: 1px solid #2a3140; background: var(--bg); color: inherit; font: inherit; }
+.chat-form button { padding: 0.5rem 1rem; border-radius: 8px; border: 0; background: var(--accent); color: #0d1117; font: inherit; cursor: pointer; }

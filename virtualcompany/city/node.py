@@ -34,13 +34,14 @@ class CityState:
         self.engine = engine
         self.batches: dict[int, tuple[int, Batch]] = {}   # Order-ID -> (Tick, Batch)
         self.last_status: dict[str, Any] = {}
+        self.labor_active = False      # der Master führt Arbeitsverträge für diese Stadt
 
 
 class CityNode(NodeBase):
     role = "city"
 
-    def __init__(self, broker: Broker, node_id: str, config: Config, seed: int | None = None):
-        super().__init__(broker, node_id, config)
+    def __init__(self, broker: Broker, node_id: str, config: Config, seed: int | None = None, llm=None):
+        super().__init__(broker, node_id, config, llm=llm)
         self.cities = {c.id: CityState(c, CityEngine(c, config, seed)) for c in config.cities
                        if c.node == node_id}
         if not self.cities:
@@ -59,6 +60,27 @@ class CityNode(NodeBase):
         for cid, st in list(self.cities.items()):
             self.cities[cid] = CityState(st.city, CityEngine(st.city, self.config))
         self.log("Stadt zurückgesetzt")
+
+    # --- Gespräche ---------------------------------------------------------------
+    def persona(self, agent: str):
+        """Kennung eines Bürgers: b.<stadt>.<nummer>"""
+        parts = agent.split(".")
+        if len(parts) != 3 or parts[0] != "b" or not parts[2].isdigit():
+            return None
+        st = self.cities.get(parts[1])
+        c = st.engine.by_id(int(parts[2])) if st else None
+        return st.engine.persona(c, self.sim_time, st.city.name) if c else None
+
+    # --- Lohnabrechnung des Masters --------------------------------------------
+    def on_payroll(self, data: dict[str, Any]) -> None:
+        st = self.cities.get(data.get("city", ""))
+        if st is None or self.paused:
+            return
+        st.labor_active = True
+        e = st.engine
+        e.set_employment({int(k): v for k, v in data["employed"].items()},
+                         {int(k): v for k, v in data.get("wages", {}).items()})
+        e.credit_payroll({int(k): v for k, v in data["paid"].items()})
 
     # --- Kontenmeldung: die eigentliche Arbeit ---------------------------------
     def on_accounts(self, accounts: dict[str, dict[str, Any]]) -> None:
@@ -82,10 +104,17 @@ class CityNode(NodeBase):
         e.init_wealth(hh["balance"])
         e.reconcile_goods(hh["holdings"])
 
-        # 1. Löhne erkennen und verteilen
+        # 1. Geld abgleichen. Mit Arbeitsmarkt kommen Löhne einzeln vom Master (payroll) und die
+        #    Steuer behält der Master ein; übrig bleibt nur Unerklärtes. Ohne Arbeitsmarkt (Demo-Firma)
+        #    gilt jeder Geldeingang als Lohn, der anteilig verteilt und besteuert wird.
         delta = hh["balance"] - e.wallet_sum()
         tax = 0
-        if delta >= 0:
+        if st.labor_active:
+            if delta > 0:
+                e.gift(delta)
+            elif delta < 0:
+                e.scale_wallets(hh["balance"])
+        elif delta >= 0:
             tax, _net = e.distribute_wages(delta)
             if tax > 0:
                 self._take(e, tax)
@@ -103,6 +132,11 @@ class CityNode(NodeBase):
         if payout > 0:
             self.send(m.T_TRANSFER, {"from": city.id, "to": hh_acc, "amount": payout,
                                      "memo": "Rückzahlung Überschuss"})
+
+        # 2b. Arbeitslose bewerben sich
+        people = e.applicants()
+        if people:
+            self.send(m.T_APPLY, {"city": city.id, "people": people})
 
         # 3. Verbrauch
         for good, qty in e.consume().items():
@@ -154,7 +188,10 @@ class CityNode(NodeBase):
             self.log(f"{city.name}: {stats['employed']}/{stats['citizens']} in Arbeit, Stimmung "
                      f"{stats['mood']:.0f}/100, Haushaltskasse {eur(hh['balance'])}, "
                      f"{sum(stats['consumed_today'].values())} Einheiten verbraucht")
-            e.day_reset()
+            quitters = e.quit_some() if st.labor_active else []
+            if quitters:
+                self.send(m.T_QUIT, {"city": city.id, "ids": quitters})
+            e.day_reset(labor_market=st.labor_active)
             st.last_status["_day"] = self.tick
         for text in e.notables(self.tick):
             self.log(text, level="warn")
@@ -165,4 +202,5 @@ class CityNode(NodeBase):
                       f"Bedürfnisse Ø: {needs}",
                       f"Ø Geld {eur(stats['cash_avg'])}"],
             "citizens": stats["citizens"], "stats": stats, "sample": e.sample(5), "city": city.id,
+            "people": e.cast(self.sim_time, city.name),
         }

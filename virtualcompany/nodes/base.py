@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Callable
 
 from virtualcompany.common import messages as m
 from virtualcompany.common.config import Config
+from virtualcompany.common.persona import Chatter, Persona, answer
 from virtualcompany.master.broker import Broker
 
 log = logging.getLogger(__name__)
@@ -33,7 +36,11 @@ def eur(cents: int) -> str:
 class NodeBase:
     role = "?"
 
-    def __init__(self, broker: Broker, node_id: str, config: Config):
+    def __init__(self, broker: Broker, node_id: str, config: Config, llm: Chatter | None = None):
+        self.llm = llm
+        self.answer_async = True          # Antworten im Hintergrund (Tests schalten das ab)
+        self._answers: ThreadPoolExecutor | None = None
+        self._history: dict[str, deque[tuple[str, str]]] = defaultdict(lambda: deque(maxlen=6))
         self.broker = broker
         self.node = node_id
         self.config = config
@@ -118,12 +125,46 @@ class NodeBase:
                 self.on_fill(data)
             elif typ == m.T_ORDER_CLOSED:
                 self.on_order_closed(data["order"], data["reason"])
+            elif typ == m.T_PAYROLL:
+                self.on_payroll(data)
+            elif typ == m.T_ASK:
+                self.on_ask(data)
+
+    # --- Gespräche mit Personen ------------------------------------------------
+    def persona(self, agent: str) -> Persona | None:
+        """Unterklassen liefern zu einer Kennung den aktuellen Zustand einer Person."""
+        return None
+
+    def on_ask(self, data: dict[str, Any]) -> None:
+        agent, ask_id = str(data.get("agent", "")), str(data.get("ask_id", ""))
+        question = str(data.get("question", ""))
+        p = self.persona(agent)
+        if p is None:
+            self.send(m.T_ANSWER, {"ask_id": ask_id, "agent": agent, "ok": False, "source": "system",
+                                   "text": f"Hier gibt es niemanden mit der Kennung '{agent}'."})
+            return
+        history = list(self._history[agent])
+        clock = self.sim_time.strftime("%A, %H:%M Uhr")
+        if not self.answer_async:
+            self._reply(p, question, history, clock, ask_id)
+            return
+        if self._answers is None:
+            self._answers = ThreadPoolExecutor(max_workers=2, thread_name_prefix=f"gespraech-{self.node}")
+        self._answers.submit(self._reply, p, question, history, clock, ask_id)
+
+    def _reply(self, p: Persona, question: str, history: list, clock: str, ask_id: str) -> None:
+        text, source = answer(p, question, history, clock, self.llm)
+        with self.lock:
+            self._history[p.agent].append((question, text))
+            self.send(m.T_ANSWER, {"ask_id": ask_id, "agent": p.agent, "ok": True, "source": source,
+                                   "text": text, "activity": p.activity})
 
     # --- Hooks für Unterklassen ------------------------------------------------
     def on_tick(self, data: dict[str, Any]) -> None: ...
     def on_accounts(self, accounts: dict[str, dict[str, Any]]) -> None: ...
     def on_fill(self, fill: dict[str, Any]) -> None: ...
     def on_order_closed(self, order: dict[str, Any], reason: str) -> None: ...
+    def on_payroll(self, data: dict[str, Any]) -> None: ...
     def on_reset(self) -> None: ...
     def on_agent_control(self, agent: str, command: str | None) -> None: ...
     def stop(self) -> None: ...

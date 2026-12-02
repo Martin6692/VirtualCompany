@@ -60,13 +60,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.engine:
         from virtualcompany.engine import attach_engine_nodes
         factory = None
+        llm = None
+        if args.model:
+            from virtualcompany.firm.llm import OllamaClient as _Client
+            llm = _Client(args.model)
         if args.model:
             from virtualcompany.firm.llm import OllamaClient
             from virtualcompany.firm.strategy import OllamaStrategist, RuleStrategist
 
             def factory(cfg, _firm):
                 return OllamaStrategist(cfg, client=OllamaClient(args.model), fallback=RuleStrategist(cfg))
-        attach_engine_nodes(broker, config, strategist_factory=factory,
+        attach_engine_nodes(broker, config, strategist_factory=factory, llm=llm,
                             memory_dir=str(Path(config.db_path).parent / "gedaechtnis"))
         world.logs.add("master", "Engine-Knoten aktiv (Chef-Agenten und Bürger im Master-Prozess)")
 

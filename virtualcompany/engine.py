@@ -18,15 +18,17 @@ from virtualcompany.nodes.base import NodeBase
 
 
 def attach_engine_nodes(broker: Broker, config: Config, strategist_factory=None,
-                        memory_dir: str | Path | None = None, seed: int | None = None) -> list[NodeBase]:
+                        memory_dir: str | Path | None = None, seed: int | None = None, llm=None,
+                        answer_async: bool = True) -> list[NodeBase]:
     """Je einen Firmenknoten pro Firma und einen Stadtknoten pro Stadt-PC anmelden."""
     nodes: list[NodeBase] = []
     for f in config.firms:
         mem = FirmMemory(Path(memory_dir) / f"{f.id}.json" if memory_dir else None)
         strat = strategist_factory(config, f) if strategist_factory else None
-        nodes.append(FirmNode(broker, f, config, strategist=strat, memory=mem))
+        nodes.append(FirmNode(broker, f, config, strategist=strat, memory=mem, llm=llm))
     for node_id in dict.fromkeys(c.node for c in config.cities):
-        nodes.append(CityNode(broker, node_id, config, seed=seed))
+        nodes.append(CityNode(broker, node_id, config, seed=seed, llm=llm))
     for n in nodes:
+        n.answer_async = answer_async
         n.start()
     return nodes

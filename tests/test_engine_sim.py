@@ -69,11 +69,24 @@ def test_same_seed_same_world(full):
     assert a == b
 
 
-def test_crisis_reduces_spending(full):
-    base = run(full, 24 * 4, seed=2)[0]
-    crisis = run(full, 24 * 4, seed=2, events={1: "krise"})[0]
-    spent = lambda w: sum(t.qty * t.price for t in w.market.recent_trades if t.buyer.endswith("haushalte"))
-    assert spent(crisis) < spent(base)
+def test_crisis_postpones_discretionary_spending(full, monkeypatch):
+    from virtualcompany.master.market import Market
+    spent = {"total": 0}
+    original = Market.clear
+
+    def counting_clear(self, tick):
+        result = original(self, tick)
+        # Nicht Lebensnotwendiges (Kino, Kleidung) lässt sich aufschieben, Brot und Strom kaum
+        spent["total"] += sum(t.qty for t in result.trades
+                              if t.buyer.endswith("haushalte") and t.good in ("kinokarte", "kleidung"))
+        return result
+    monkeypatch.setattr(Market, "clear", counting_clear)
+
+    def total(events):
+        spent["total"] = 0
+        run(full, 24 * 4, seed=2, events=events)
+        return spent["total"]
+    assert total({1: "krise"}) < total(None)
 
 
 def test_state_order_event_is_served(full):

@@ -41,6 +41,72 @@
     return items.length ? items.map((t) => `<li>${VC.esc(t)}</li>`).join("") : `<li class="muted">${empty}</li>`;
   }
 
+  // --- Personen und Chat ---
+  let selected = null;       // Kennung der gewählten Person
+  let selectedCard = null;
+  let chatBuilt = false;
+
+  function renderPeople(e) {
+    const people = (e.status && e.status.people) || [];
+    $("people-card").hidden = !people.length;
+    $("citizen-form").hidden = kind !== "city";
+    $("persons").innerHTML = people.map((p) => `
+      <li class="person ${p.agent === selected ? "on" : ""}" data-agent="${VC.esc(p.agent)}">
+        <div><strong>${VC.esc(p.name)}</strong> <span class="muted">${VC.esc(p.role)}</span></div>
+        <div class="muted">${VC.esc(p.activity)}</div>
+      </li>`).join("");
+    document.querySelectorAll("#persons .person").forEach((li) => {
+      li.onclick = () => select(people.find((p) => p.agent === li.dataset.agent));
+    });
+    if (selected) {
+      const card = people.find((p) => p.agent === selected) || selectedCard;
+      if (card) { selectedCard = card; $("chat-activity").textContent = `Gerade: ${card.activity}`; }
+    }
+  }
+
+  function select(card) {
+    if (!card) return;
+    selected = card.agent;
+    selectedCard = card;
+    $("chat").hidden = false;
+    $("chat-name").textContent = card.name;
+    $("chat-role").textContent = card.role;
+    $("chat-activity").textContent = `Gerade: ${card.activity}`;
+    $("chat-log").innerHTML = "";
+    $("chat-input").focus();
+    document.querySelectorAll("#persons .person").forEach((li) => li.classList.toggle("on", li.dataset.agent === selected));
+  }
+
+  async function refreshChat(node) {
+    if (!selected) return;
+    const c = await VC.getJSON(`/api/chat?node=${encodeURIComponent(node)}&agent=${encodeURIComponent(selected)}`);
+    const log = $("chat-log");
+    const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+    log.innerHTML = c.messages.map((m) => `<div class="msg ${m.role}">${VC.esc(m.text)}` +
+      (m.source === "regeln" ? ` <span class="muted">(Kurzantwort)</span>` : "") + `</div>`).join("") +
+      (c.pending ? `<div class="msg agent muted">denkt nach …</div>` : "");
+    if (atEnd) log.scrollTop = log.scrollHeight;
+  }
+
+  function buildChat(node) {
+    if (chatBuilt) return;
+    chatBuilt = true;
+    $("chat-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const q = $("chat-input").value.trim();
+      if (!q || !selected) return;
+      $("chat-input").value = "";
+      try { await VC.post("/api/ask", { node, agent: selected, question: q }); }
+      catch (err) { $("chat-log").insertAdjacentHTML("beforeend", `<div class="msg system">${VC.esc(String(err.message || err))}</div>`); }
+      refreshChat(node);
+    };
+    $("citizen-form").onsubmit = (ev) => {
+      ev.preventDefault();
+      const no = parseInt($("citizen-no").value, 10);
+      if (no > 0) select({ agent: `b.${id}.${no}`, name: `Bürger Nr. ${no}`, role: "wird gesucht …", activity: "…" });
+    };
+  }
+
   async function refresh() {
     const v = await VC.getJSON(`/api/view/${kind}/${encodeURIComponent(id)}`);
     const e = v.entity;
@@ -89,6 +155,9 @@
       }
     }
 
+    buildChat(e.node);
+    renderPeople(e);
+    await refreshChat(e.node);
     $("tasks").innerHTML = list((e.status && e.status.tasks) || [], "keine Meldung");
     $("events").innerHTML = list(v.events.map((x) => x.title), "keine");
     $("logs").innerHTML = v.logs.slice().reverse().map(VC.logLine).join("") ||

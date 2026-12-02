@@ -26,6 +26,7 @@ from datetime import datetime
 from typing import Any
 
 from virtualcompany.common.config import CityConfig, Config
+from virtualcompany.common.persona import Persona
 
 FIRST_NAMES = ("Anna", "Ben", "Clara", "David", "Elif", "Felix", "Greta", "Hannes", "Ida", "Jonas",
                "Katja", "Lukas", "Mia", "Nils", "Olga", "Paul", "Rana", "Sven", "Tina", "Uwe",
@@ -38,6 +39,7 @@ MAX_UNITS_PER_TICK = 6            # so viel kauft ein Bürger pro Bedürfnis und
 EMA_TICKS = 24.0                  # Glättung des Lohneinkommens für die Beschäftigung
 START_EMPLOYMENT = 0.85           # Annahme beim ersten Start
 SHIFT_FACTOR = 3.0                # ein Arbeitsplatz arbeitet 8 von 24 Stunden: 3 Beschäftigte je Arbeitseinheit
+VERBS = {"hunger": "essen", "energie": "nutzen", "freizeit": "genießen", "kleidung": "anziehen"}
 PRICE_TIERS = 4                   # so viele Preisstufen pro Gut und Tick
 
 
@@ -56,6 +58,10 @@ class Citizen:
     income: int = 0               # Summe aller Einnahmen (Cent)
     spent: int = 0                # Summe aller Ausgaben (Cent)
     desperate_ticks: int = 0      # Ticks mit einem Pegel >= 95
+    wage: int = 0                 # aktueller Lohn je Tick (Cent), 0 = ohne Arbeit
+    employer: str = ""           # Firma, bei der er arbeitet
+    doing: str = ""              # letzte besondere Tätigkeit (essen, einkaufen ...)
+    doing_tick: int = -99
 
     def mood(self, weights: dict[str, float]) -> float:
         """Zufriedenheit 0 (am Boden) … 100 (alles gestillt)."""
@@ -114,6 +120,7 @@ class CityEngine:
         self.income_ema = START_EMPLOYMENT * city.citizens * config.reference_wage / SHIFT_FACTOR
         self.jobs = 0
         self._apply_jobs(round(START_EMPLOYMENT * city.citizens))
+        self.clock = 0                    # Zähler der Ticks dieser Engine
         self.consumed_today: dict[str, int] = {}
         self.bought_today: dict[str, int] = {}
         self.spent_today = 0
@@ -151,6 +158,7 @@ class CityEngine:
         return sim_time.hour >= SLEEP_FROM or sim_time.hour < SLEEP_TO
 
     def tick_needs(self, sim_time: datetime) -> None:
+        self.clock += 1
         h = self.config.minutes_per_tick / 60.0
         sleeping = self.asleep(sim_time)
         for c in self.citizens:
@@ -178,6 +186,7 @@ class CityEngine:
                         continue
                     units = min(have, max(1, int(level // spec.relief_per_unit)))
                     c.stock[g] = have - units
+                    c.doing, c.doing_tick = f"{self.config.goods[g].name} {VERBS.get(n, 'nutzen')}", self.clock
                     level = max(0.0, level - units * spec.relief_per_unit)
                     used[g] = used.get(g, 0) + units
                     if level < spec.trigger * 0.5:
@@ -215,6 +224,7 @@ class CityEngine:
                 if qty <= 0:
                     continue
                 reserved += qty * limit
+                c.doing, c.doing_tick = f"{self.config.goods[good].name} kaufen gehen", self.clock
                 demands.append(Demand(c, good, qty, limit, urgency))
 
         # Reicht das Haushaltskonto nicht für alle Gebote, fallen die weniger dringenden weg.
@@ -278,6 +288,7 @@ class CityEngine:
         c.cash -= cost
         c.spent += cost
         c.stock[good] = c.stock.get(good, 0) + qty
+        c.doing, c.doing_tick = f"{qty}× {self.config.goods[good].name} einkaufen", self.clock
         self.spent_today += cost
         self.bought_today[good] = self.bought_today.get(good, 0) + qty
 
@@ -315,6 +326,51 @@ class CityEngine:
         self.jobs = n
         for i, c in enumerate(self._by_rank):
             c.employed = i < n
+
+    # --- Arbeitsmarkt (Master) -------------------------------------------------
+    def set_employment(self, employed: dict[int, str], wages: dict[int, int]) -> None:
+        """Der Master hat die Arbeitsverträge bestimmt: Beschäftigung folgt ihnen."""
+        for c in self.citizens:
+            firm = employed.get(c.id)
+            c.employed = firm is not None
+            c.employer = firm or ""
+            c.wage = wages.get(c.id, 0) if firm else 0
+        self.jobs = len(employed)
+
+    def credit_payroll(self, paid: dict[int, int]) -> int:
+        """Netto-Löhne, die der Master bereits aufs Haushaltskonto überwiesen hat."""
+        by_id = {c.id: c for c in self.citizens}
+        total = 0
+        for cid, net in paid.items():
+            c = by_id.get(cid)
+            if c is not None and net > 0:
+                c.cash += net
+                c.income += net
+                total += net
+        return total
+
+    def min_wage(self, c: Citizen) -> int:
+        """Ab welchem Lohn ein Arbeitsloser eine Stelle annimmt (je Tick, Cent)."""
+        benefit = self.config.reference_wage * self.config.unemployment_benefit / SHIFT_FACTOR
+        poor = c.cash < benefit * 24
+        return max(1, int(benefit * (1.0 + 0.3 * c.thrift) * (0.5 if poor else 1.0)))
+
+    def applicants(self) -> list[dict[str, Any]]:
+        return [{"id": c.id, "min_wage": self.min_wage(c), "skill": c.skill} for c in self.unemployed()]
+
+    def quit_some(self, share: float = 0.03) -> list[int]:
+        """Einige Beschäftigte kündigen (Jobwechsel), damit der Arbeitsmarkt in Bewegung bleibt."""
+        workers = self.employed()
+        k = int(len(workers) * share + self.rng.random())
+        ids = [c.id for c in self.rng.sample(workers, min(k, len(workers)))] if workers else []
+        for c in self.citizens:
+            if c.id in ids:
+                c.employed, c.employer, c.wage = False, "", 0
+        return ids
+
+    def gift(self, amount: int) -> None:
+        """Unerklärtes Geld auf dem Haushaltskonto gleichmäßig verteilen."""
+        self._credit(self.citizens, amount, weighted=False)
 
     def employed(self) -> list[Citizen]:
         return [c for c in self.citizens if c.employed]
@@ -378,8 +434,9 @@ class CityEngine:
         self._by_rank = sorted(self.citizens, key=lambda c: c.job_rank)
         self._apply_jobs(self.jobs)
 
-    def day_reset(self) -> None:
-        self.churn()
+    def day_reset(self, labor_market: bool = False) -> None:
+        if not labor_market:
+            self.churn()
         self.consumed_today = {}
         self.bought_today = {}
         self.spent_today = 0
@@ -421,3 +478,63 @@ class CityEngine:
         return [{"id": c.id, "name": c.name, "employed": c.employed, "cash": c.cash,
                  "mood": round(c.mood(self.weights)), "needs": {n: round(v) for n, v in c.needs.items()}}
                 for c in worst]
+
+
+    # --- Gespräche ---------------------------------------------------------------
+    def by_id(self, cid: int) -> Citizen | None:
+        return self.citizens[cid - 1] if 1 <= cid <= len(self.citizens) else None
+
+    def firm_name(self, firm_id: str) -> str:
+        return next((f.name for f in self.config.firms if f.id == firm_id), firm_id)
+
+    def activity(self, c: Citizen, sim_time: datetime) -> str:
+        """Was der Bürger gerade tut."""
+        if self.clock - c.doing_tick <= 1 and c.doing:
+            return c.doing
+        hour = sim_time.hour
+        if self.asleep(sim_time):
+            return "schlafen"
+        if c.employed and sim_time.weekday() < 5 and 8 <= hour < 17:
+            return f"arbeiten bei {self.firm_name(c.employer)}" if c.employer else "arbeiten"
+        if not c.employed:
+            return "Arbeit suchen" if 8 <= hour < 16 else "ausruhen"
+        return "Feierabend genießen" if hour >= 17 else "für den Tag fertigmachen"
+
+    @staticmethod
+    def _level(v: float) -> str:
+        return "satt" if v < 25 else "ein bisschen" if v < 50 else "ziemlich" if v < 80 else "sehr"
+
+    def persona(self, c: Citizen, sim_time: datetime, city_name: str) -> Persona:
+        eur = lambda cents: f"{cents / 100:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
+        mood = c.mood(self.weights)
+        activity = self.activity(c, sim_time)
+        job = (f"Ich arbeite bei {self.firm_name(c.employer)} und verdiene {eur(c.wage * 24 // 3)} am Tag."
+               if c.employed and c.employer else "Ich habe gerade keine Arbeit und suche eine Stelle.")
+        needs = {n: self._level(v) for n, v in c.needs.items()}
+        facts = [f"Ich heiße {c.name} und wohne in {city_name}.", job,
+                 f"Mein Geld: {eur(c.cash)}." + (" Ich gehe sparsam damit um." if c.thrift > 1.15 else
+                                                  " Ich gebe gern Geld aus." if c.thrift < 0.85 else ""),
+                 "Meine Stimmung: " + ("gut" if mood >= 70 else "so lala" if mood >= 45 else "schlecht") + ".",
+                 "Hunger: " + needs.get("hunger", "?") + "; Energiebedarf: " + needs.get("energie", "?") +
+                 "; Lust auf Freizeit: " + needs.get("freizeit", "?") + "; Kleidung: " + needs.get("kleidung", "?") + ".",
+                 "Vorräte zu Hause: " + (", ".join(f"{q}× {self.config.goods[g].name}" for g, q in c.stock.items() if q > 0)
+                                         or "nichts")]
+        topics = {
+            "tun": f"Gerade bin ich dabei: {activity}.",
+            "geld": f"Ich habe {eur(c.cash)}. " + job,
+            "arbeit": job,
+            "essen": f"Mein Hunger ist {needs.get('hunger', '?')}. " + (f"Ich habe noch {c.stock.get('brot', 0)} Brot zu Hause."
+                                                                         if 'brot' in c.stock else ""),
+            "stimmung": "Mir geht es " + ("gut." if mood >= 70 else "so lala." if mood >= 45 else "nicht gut."),
+            "preis": "Ich achte auf die Preise, " + ("denn ich muss sparen." if c.thrift > 1.15 else "aber ich gönne mir gern etwas."),
+        }
+        return Persona(f"b.{self.city.id}.{c.id}", c.name, f"Bürger von {city_name}", activity, facts, topics)
+
+    def cast(self, sim_time: datetime, city_name: str, n: int = 10) -> list[dict[str, Any]]:
+        """Die ersten Bewohner für die Anzeige, mit ihrer aktuellen Tätigkeit."""
+        out = []
+        for c in self.citizens[:n]:
+            card = self.persona(c, sim_time, city_name).card()
+            card["mood"] = round(c.mood(self.weights))
+            out.append(card)
+        return out

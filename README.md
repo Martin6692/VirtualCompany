@@ -20,7 +20,7 @@ Details stehen in [docs/HANDOFF.md](docs/HANDOFF.md).
 ## Stand
 
 - Master-Software (Ledger, Markt, Produktion, Ereignisse, Leitstelle) steht und ist getestet.
-- **Spiel-Engine fertig:** Bürger mit Bedürfnissen, Arbeit und Steuern; Firmen mit Chef, Mitarbeitern, Planer, Gedächtnis und optionalem lokalem Sprachmodell. Alles ist ein reines **Intranet** (kein Internet nötig, im Code erzwungen). Beispielwelt mit fünf Firmen: `config/welt-voll.toml`. Ausprobieren ohne Linux: [docs/04-spiel-engine.md](docs/04-spiel-engine.md).
+- **Spiel-Engine fertig:** Bürger mit Bedürfnissen und Chatbox, echter Arbeitsmarkt mit Verträgen und Löhnen, Steuern; Firmen mit Chef, Mitarbeitern, Planer, Gedächtnis und optionalem lokalem Sprachmodell. **Der Master teilt jedem Client-PC automatisch seine Rolle (Firma oder Stadt) zu.** Alles ist ein reines **Intranet** (kein Internet nötig, im Code erzwungen). Beispielwelt mit fünf Firmen: `config/welt-voll.toml`. Ausprobieren ohne Linux: [docs/04-spiel-engine.md](docs/04-spiel-engine.md).
 - Der Master (Ubuntu 26.04.1) läuft vorerst als VM auf einer Werkbank (Proxmox-Server oder Laptop), direkt auf der späteren Master-SSD. Dienst `virtualcompany-master` und Redis laufen, Leitstelle auf Port 8080.
 - Netzwerk-Boot der Clients (LTSP) funktioniert, getestet mit einer Client-VM ohne Platte: [docs/03-netzwerk-boot.md](docs/03-netzwerk-boot.md).
 - Als Nächstes: Hardware erfassen und die Beispielwelt auf die echten Firmen abstimmen, echte Master-Hardware mit zweiter Netzwerkkarte, Client-PCs booten lassen und Hardware erfassen, dann die echten Firmen- und Stadt-Knoten.
