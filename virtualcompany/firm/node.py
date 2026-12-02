@@ -491,7 +491,10 @@ class FirmNode(NodeBase):
             sales_rate={g: self.sales.rate(g, self.tick) for g in products},
             sell_through={g: self.sell_through.get(g, 0.5) for g in products},
             profit_day=self._profit_day(), wage=self.wage, goals=self.memory.goals,
-            lessons=self.memory.recent("lessons"), events=[e["title"] for e in self.events])
+            lessons=self.memory.recent("lessons"), events=[e["title"] for e in self.events],
+            applicants=int((acc.get("labor") or {}).get("applicants", 0)),
+            employees=int((acc.get("labor") or {}).get("employees", 0)),
+            slots=int((acc.get("labor") or {}).get("slots", 0)), debt=self.loan_debt)
 
     def _start_review(self, ctx: FirmContext) -> None:
         """Rückblick des Chefs. Mit Modell über den Denk-Planer (Hintergrund-Thread, Budget; ohne Budget oder bei
@@ -525,9 +528,32 @@ class FirmNode(NodeBase):
                 self.prices_ask[g] = max(1, int(self.prices_ask[g] * f))
         self.memory.set_price_bias(review.price_bias)
         for idea in review.ideas:
-            payload = {k: v for k, v in idea.items() if k != "reason"}
-            self.send(m.T_IDEA, {"account": self.firm.id, "agent": "chef", **payload},
-                      on_result=self._idea_result(idea))
+            if idea.get("credit") and idea.get("kind") == "investment":
+                self._finance_investment(idea)
+                continue
+            self._send_idea(idea)
+
+    def _send_idea(self, idea: dict[str, Any]) -> None:
+        payload = {k: v for k, v in idea.items() if k not in ("reason", "credit")}
+        self.send(m.T_IDEA, {"account": self.firm.id, "agent": "chef", **payload},
+                  on_result=self._idea_result(idea))
+
+    def _finance_investment(self, idea: dict[str, Any]) -> None:
+        """Investition auf Kredit: erst die Zentralbank fragen, bei Zusage die Idee (Kapazität) beim Master einreichen."""
+        if self.tick < self._next_credit:
+            return
+        self._next_credit = self.tick + CREDIT_COOLDOWN
+        cost = int(idea.get("labor", 1)) * self.config.investment_cost_per_labor
+
+        def answer(res: dict[str, Any]) -> None:
+            self._credit_answer(res)
+            if res.get("approved") and int(res.get("amount", 0)) >= cost:
+                self._send_idea(idea)
+            elif res.get("approved"):
+                self.log("Kredit für die Investition fiel zu klein aus, Kapazität bleibt", agent="chef")
+        self.send(m.T_APPLY_CREDIT, {"kind": "firma", "account": self.firm.id, "amount": cost, "term_days": 45,
+                                     "purpose": f"Investition: {idea.get('title', 'Kapazität')}"}, on_result=answer)
+        self.log(f"Investition auf Kredit: {eur(cost)} beantragt ({idea.get('reason', '')})", agent="chef")
 
     def _idea_result(self, idea: dict[str, Any]):
         def done(res: dict[str, Any]) -> None:

@@ -26,6 +26,9 @@ log = logging.getLogger(__name__)
 MAX_IDEAS = 3
 IDEA_BUDGET_SHARE = 0.4      # eine Idee darf höchstens so viel vom Kontostand kosten
 BIAS_RANGE = (0.8, 1.25)
+INVEST_PAYBACK_DAYS = 100    # Erweiterung lohnt, wenn sie sich in so vielen Tagen aus dem Mehrertrag bezahlt macht
+INVEST_DEBT_SHARE = 1.5      # Schulden einschließlich der neuen Investition höchstens so viel mal Kontostand
+INVEST_MIN_UTILIZATION = 0.75
 
 
 @dataclass
@@ -48,6 +51,10 @@ class FirmContext:
     goals: list[str] = field(default_factory=list)
     lessons: list[str] = field(default_factory=list)
     events: list[str] = field(default_factory=list)
+    applicants: int = 0                # arbeitslose Bewerber im Arbeitsmarkt (Personal für eine Erweiterung)
+    employees: int = 0
+    slots: int = 0
+    debt: int = 0                      # offene Kredite der Firma (Cent)
 
 
 @dataclass
@@ -84,6 +91,12 @@ class RuleStrategist:
             cost = labor * self.config.investment_cost_per_labor
             if not 1 <= labor <= 20:
                 return "ungültige Arbeitsmenge"
+            if idea.get("credit"):          # mit Kredit bezahlt: Verschuldung begrenzen, Rendite muss stimmen
+                if ctx.debt + cost > ctx.balance * INVEST_DEBT_SHARE:
+                    return "zu viele Schulden für den Kontostand"
+                if self.payback_days(ctx) > INVEST_PAYBACK_DAYS:
+                    return "Rendite zu schwach für einen Kredit"
+                return None
             if cost > ctx.balance * IDEA_BUDGET_SHARE:
                 return "zu teuer für den Kontostand"
             return None
@@ -101,6 +114,14 @@ class RuleStrategist:
         if info.get("best_bid") and not info.get("best_ask"):
             per_labor *= 1.5     # jemand will kaufen, niemand verkauft
         return per_labor
+
+    def payback_days(self, ctx: FirmContext, labor: int = 1) -> float:
+        """Tage, bis sich eine Erweiterung um `labor` Arbeitseinheiten aus dem Mehrertrag bezahlt macht
+        (Wertschöpfung je Arbeitseinheit minus Lohn). Ohne Mehrertrag: unendlich."""
+        margin = self.planner.value_added_per_labor(ctx.allowed, ctx.prices) - ctx.wage
+        if margin <= 0:
+            return float("inf")
+        return self.config.investment_cost_per_labor / (margin * 24)
 
     def review(self, ctx: FirmContext) -> Review:
         ideas: list[dict[str, Any]] = []
@@ -129,14 +150,21 @@ class RuleStrategist:
                           "title": f"Neues Produkt: {r.name}",
                           "reason": f"geschätzter Gewinn {_opp:.0f} Cent je Arbeitseinheit"})
 
-        # Ausbau: Kapazität ausgelastet, Ware verkauft sich, Geld ist da
+        # Ausbau: Kapazität ausgelastet, Ware verkauft sich, Personal ist da, die Rendite stimmt. Reicht das Geld
+        # nicht, finanziert der Chef über einen Kredit (credit=True), wenn die Erweiterung sich schnell bezahlt.
         sold_out = [g for g, s in ctx.sell_through.items() if s >= 0.9]
-        if ctx.utilization >= 0.85 and sold_out and ctx.profit_day > 0:
-            budget = int(ctx.balance * IDEA_BUDGET_SHARE)
-            labor = min(2, budget // max(1, self.config.investment_cost_per_labor))
-            if labor >= 1:
+        wpl = max(1, self.config.workers_per_labor)
+        if (ctx.utilization >= INVEST_MIN_UTILIZATION and sold_out and ctx.profit_day >= 0
+                and ctx.applicants >= wpl and self.payback_days(ctx) <= INVEST_PAYBACK_DAYS):
+            cost = self.config.investment_cost_per_labor
+            labor = max(1, min(2, ctx.applicants // (2 * wpl)))
+            if cost * labor <= ctx.balance * IDEA_BUDGET_SHARE:
                 ideas.append({"kind": "investment", "labor": labor, "title": f"Kapazität erweitern (+{labor} Arbeit)",
-                              "reason": "voll ausgelastet und die Ware verkauft sich"})
+                              "reason": "ausgelastet, die Ware verkauft sich, Bewerber sind da"})
+            elif ctx.debt + cost <= ctx.balance * INVEST_DEBT_SHARE:
+                ideas.append({"kind": "investment", "labor": 1, "credit": True,
+                              "title": "Kapazität erweitern (+1 Arbeit, auf Kredit)",
+                              "reason": f"Rendite: Amortisation in {self.payback_days(ctx):.0f} Tagen"})
 
         # Ein Rezept, das mehr Arbeit pro Durchlauf braucht als die Firma pro Tick hat, läuft nie
         for rid in ctx.allowed:

@@ -15,7 +15,7 @@ def ctx(config, **kw):
 
 
 def test_rules_invest_when_full_and_selling(config):
-    r = RuleStrategist(config).review(ctx(config, utilization=0.95, sell_through={"brot": 1.0}))
+    r = RuleStrategist(config).review(ctx(config, utilization=0.95, sell_through={"brot": 1.0}, applicants=30, wage=160))
     assert any(i["kind"] == "investment" for i in r.ideas)
     assert r.price_bias["brot"] > 1.0
 
@@ -85,7 +85,7 @@ def test_llm_failure_falls_back_to_rules(config, reply):
     from virtualcompany.firm.llm import LLMError
     if isinstance(reply, Exception):
         reply = LLMError(str(reply))
-    r = OllamaStrategist(config, chat=llm(reply)).review(ctx(config, utilization=0.95, sell_through={"brot": 1.0}))
+    r = OllamaStrategist(config, chat=llm(reply)).review(ctx(config, utilization=0.95, sell_through={"brot": 1.0}, applicants=30, wage=160))
     assert r.ideas and r.note        # Regel-Antwort ist da
 
 
@@ -102,3 +102,24 @@ def test_memory_roundtrip(tmp_path):
     assert again.recent("notes") == ["Brot läuft gut"]
     path.write_text("{kaputt")
     assert FirmMemory(path).goals == []         # kaputte Datei: leer starten, nicht abstürzen
+
+
+def test_rules_invest_on_credit_when_cash_is_short_but_payback_is_good(config):
+    cheap = ctx(config, utilization=0.95, sell_through={"brot": 1.0}, applicants=30, wage=160, balance=600_000)
+    r = RuleStrategist(config).review(cheap)
+    inv = [i for i in r.ideas if i["kind"] == "investment"]
+    assert inv and inv[0].get("credit") is True
+
+
+def test_rules_do_not_borrow_without_staff_or_with_too_much_debt(config):
+    base = dict(utilization=0.95, sell_through={"brot": 1.0}, wage=160, balance=600_000)
+    no_staff = RuleStrategist(config).review(ctx(config, applicants=0, **base))
+    assert not any(i["kind"] == "investment" for i in no_staff.ideas)
+    indebted = RuleStrategist(config).review(ctx(config, applicants=30, debt=5_000_000, **base))
+    assert not any(i["kind"] == "investment" for i in indebted.ideas)
+
+
+def test_payback_needs_positive_margin(config):
+    s = RuleStrategist(config)
+    assert s.payback_days(ctx(config, wage=10_000)) == float("inf")
+    assert s.payback_days(ctx(config, wage=100)) < s.payback_days(ctx(config, wage=200))
