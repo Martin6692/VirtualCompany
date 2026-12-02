@@ -55,7 +55,8 @@ Jede Nachricht ist JSON: `{id, type, sender, tick, ts, reply_to, data}` (siehe `
 | Kanal | Richtung | Inhalt |
 |---|---|---|
 | `master.inbox` | Knoten → Master | alle Anfragen |
-| `reply.<knoten>` | Master → Knoten | Antworten (`result`), Kontostände nach jedem Tick (`accounts`), Ausführungen (`fill`), abgelaufene Orders (`order_closed`) |
+| `reply.<knoten>` | Master → Knoten | Antworten (`result`), Kontostände nach jedem Tick (`accounts`), Ausführungen (`fill`), abgelaufene Orders (`order_closed`), Stichtag (`checkpoint`: „Stand zu Tick N schicken“), Stand vorgeben (`restore`) |
+| `reply.<rechner>` | Master → Rechner | Zuteilung (`assignment`: Rolle, Konfiguration, Stand, Modell; vor der Freigabe nur „wartet“), Befehl „löschen und herunterfahren“ (`wipe`) |
 | `control.<knoten>` | Master → Knoten | `pause`, `resume`, `reset` |
 | `world.tick` | Master → alle | Tick, Simzeit, Preise, aktive Ereignisse, Nachfrage-Faktoren |
 | `world.event` | Master → alle | Ereignis gestartet/beendet |
@@ -74,6 +75,11 @@ Anfragen an `master.inbox` (`type` → `data`):
 | `consume` | `{account, good, qty}` | verbrauchen (Bürger essen …) |
 | `transfer` | `{from, to, amount, memo}` | Überweisung (z. B. Löhne) |
 | `idea` | `{account, kind, title, …}` | Idee prüfen lassen: `new_product` `{recipe}`, `investment` `{labor}`, `marketing`/`strategy`/`note` |
+| `state` | `{checkpoint, tick, state}` | Antwort auf `checkpoint`: der ganze Zustand des Knotens zum Stichtag |
+| `assign` | `{mac, hostname, hardware, beat, node}` | (von einem Rechner, nicht einem Knoten) melden, auf Freigabe warten; mit `beat` Lebenszeichen |
+| `wiped` | `{machine, ok, errors}` | (von einem Rechner) alles gelöscht, fährt herunter |
+
+Anmeldung, Stichtag, Savegames und Beenden: siehe [Spiel-Engine](04-spiel-engine.md#lebenszyklus-einer-simulation).
 
 ## Lokal ausprobieren (Windows, ohne Redis)
 

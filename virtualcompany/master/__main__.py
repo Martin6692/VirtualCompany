@@ -37,7 +37,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--engine", action="store_true",
                     help="echte Firmen- und Stadt-Knoten (Chef-Agenten, Bürger) im Master mitlaufen lassen")
     ap.add_argument("--model", help="Ollama-Modell für die Chefs im --engine-Betrieb (sonst nur Regeln)")
-    ap.add_argument("--autostart", action="store_true", help="Welt sofort starten")
+    ap.add_argument("--autostart", action="store_true",
+                    help="Lobby überspringen und die Welt sofort starten (für Tests und --engine; "
+                         "im Betrieb startet die Leitstelle die Simulation mit \"Start\")")
     ap.add_argument("--debug", action="store_true", help="ausführliches Log")
     args = ap.parse_args(argv)
 
@@ -77,6 +79,9 @@ def main(argv: list[str] | None = None) -> int:
     world.start_loop()
     if args.autostart:
         world.start()
+    else:
+        world.logs.add("master", "Lobby: Die Uhr steht. Clients melden sich und warten auf die Freigabe; "
+                                 "\"Start\" in der Leitstelle startet die Simulation", tick=world.tick)
 
     app = create_app(world)
     host = args.host or config.web_host
@@ -90,6 +95,11 @@ def main(argv: list[str] | None = None) -> int:
         else:
             serve(app, host=host, port=port, threads=16, ident="VirtualCompany")
     finally:
+        if world.phase in ("running", "paused"):
+            try:      # Beim Beenden des Masters noch einen Stichtag sichern, damit nichts verloren geht
+                world.checkpoint("auto", "Beim Beenden des Masters", timeout=10)
+            except Exception as e:
+                logging.getLogger(__name__).warning("Letzter Stichtag nicht gesichert: %s", e)
         world.stop_loop()
         broker.close()
         world.ledger.close()

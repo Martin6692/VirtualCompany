@@ -1,7 +1,12 @@
-# Allgemeiner Client: meldet sich beim Master und bekommt von dort seine Rolle (Firma oder Stadt).
+# Allgemeiner Client: meldet sich mit der MAC-Adresse beim Master, wartet auf die Freigabe in der Leitstelle
+# und bekommt dann Rolle (Firma oder Stadt), Weltkonfiguration, Spielstand und KI-Modell vom Master.
 # Dieselbe Datei für ALLE Client-PCs, es gibt keine Rechner-spezifische Einstellung außer der Redis-Adresse.
 # Setzt voraus: Programmcode und Python-Umgebung des Masters unter /opt/virtualcompany
 # (per NFS read-only vom Master) und /etc/virtualcompany/client.env (Vorlage: client.env.example).
+#
+# Der Dienst läuft als root: Am Ende der Simulation löscht er alle lokalen Daten und fährt den Rechner
+# mit `systemctl poweroff` herunter (Befehl einstellbar mit VC_SHUTDOWN_CMD). Dafür braucht er die
+# Berechtigung zum Herunterfahren. Als normaler Benutzer ginge es nur mit einer polkit-Regel.
 [Unit]
 Description=VirtualCompany Client (Rolle wird vom Master zugeteilt)
 After=network-online.target
@@ -9,12 +14,15 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+User=root
 WorkingDirectory=/opt/virtualcompany
 EnvironmentFile=/etc/virtualcompany/client.env
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/opt/virtualcompany/.venv/bin/python -m virtualcompany.client
 Restart=always
 RestartSec=5
+# Der Arbeitsordner (VC_DATA_DIR) liegt auf der lokalen Platte oder im RAM des Clients; er wird beim Beenden gelöscht.
+# Nicht auf ein Netzlaufwerk legen: Dort würde "ohne Rückstände" nicht für die Daten des Masters gelten.
 
 [Install]
 WantedBy=multi-user.target

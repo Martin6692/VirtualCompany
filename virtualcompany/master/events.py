@@ -48,6 +48,11 @@ class EventManager:
         self._next_id = 1
         self._lock = threading.RLock()
 
+    def reset(self) -> None:
+        """Laufende Ereignisse vergessen (nach dem Laden eines Savegames)."""
+        with self._lock:
+            self._active = []
+
     def trigger(self, kind: str, tick: int, params: dict[str, Any] | None = None,
                 duration: int | None = None) -> Event:
         et = self.types.get(kind)

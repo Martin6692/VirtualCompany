@@ -38,7 +38,8 @@ class FirmNode(NodeBase):
     role = "firm"
 
     def __init__(self, broker: Broker, firm: FirmConfig, config: Config, strategist=None,
-                 memory: FirmMemory | None = None, async_reviews: bool = True, llm=None):
+                 memory: FirmMemory | None = None, async_reviews: bool = True, llm=None,
+                 state: dict[str, Any] | None = None):
         super().__init__(broker, firm.node, config, llm=llm)
         self.firm = firm
         self.planner = Planner(config)
@@ -71,6 +72,57 @@ class FirmNode(NodeBase):
         self.last_plan_notes: list[str] = []
         self.loans: dict[int, int] = {}          # Kredit-Nr. -> Restschuld (Cent), aus den Meldungen der Zentralbank
         self._next_credit = 0
+        if state:
+            self.load_state(state)
+
+    # --- Stand (Stichtag, Savegame) ----------------------------------------------
+    def to_state(self) -> dict[str, Any]:
+        """Chef-Gedächtnis, Preise, Ziele, Planerzustand (Absatz, Löhne, Belegschaftsziel), Mitarbeiter."""
+        r = self.last_review
+        return {
+            "version": 1,
+            "memory": self.memory.to_state(),
+            "prices_ask": dict(self.prices_ask), "offered": dict(self.offered),
+            "sell_through": dict(self.sell_through), "sales": self.sales.to_state(),
+            "wage_worker": self.wage_worker, "target_units": self.target_units, "util_ema": self.util_ema,
+            "utilization": self.utilization, "revenue_day": self.revenue_day, "idea_spend": self.idea_spend,
+            "last_wage_change": self._last_wage_change, "last_slot_change": self._last_slot_change,
+            "next_review": self._next_review, "chef_paused": self.chef_paused,
+            "history": [list(h) for h in self.history],
+            "workers": [{"name": w.name, "role": w.role, "paused": w.paused, "current": w.current,
+                         "done": w.done, "failed": w.failed} for w in self.workers],
+            "last_review": ({"note": r.note, "goals": list(r.goals), "ideas": list(r.ideas),
+                             "price_bias": dict(r.price_bias), "source": r.source} if r else None),
+        }
+
+    def load_state(self, state: dict[str, Any]) -> None:
+        self.memory.load_state(state.get("memory", {}))
+        self.prices_ask = {k: int(v) for k, v in state.get("prices_ask", {}).items()}
+        self.offered = {k: int(v) for k, v in state.get("offered", {}).items()}
+        self.sell_through = {k: float(v) for k, v in state.get("sell_through", {}).items()}
+        self.sales = SalesTracker()
+        self.sales.load_state(state.get("sales", {}))
+        self.wage_worker = int(state.get("wage_worker", self.wage_worker))
+        self.wage = self.wage_worker * self.wpl
+        self.target_units = state.get("target_units")
+        self.util_ema = float(state.get("util_ema", 0.0))
+        self.utilization = float(state.get("utilization", 0.0))
+        self.revenue_day = int(state.get("revenue_day", 0))
+        self.idea_spend = int(state.get("idea_spend", 0))
+        self._last_wage_change = int(state.get("last_wage_change", 0))
+        self._last_slot_change = int(state.get("last_slot_change", 0))
+        self._next_review = int(state.get("next_review", REVIEW_EVERY))
+        self.chef_paused = bool(state.get("chef_paused", False))
+        self.history = deque((tuple(h) for h in state.get("history", [])), maxlen=REVIEW_EVERY + 1)
+        saved = {w["name"]: w for w in state.get("workers", [])}
+        for w in self.workers:
+            s = saved.get(w.name)
+            if s:
+                w.paused, w.current = bool(s["paused"]), str(s["current"])
+                w.done, w.failed = int(s["done"]), int(s["failed"])
+        lr = state.get("last_review")
+        self.last_review = Review(ideas=list(lr["ideas"]), note=lr["note"], goals=list(lr["goals"]),
+                                  price_bias=dict(lr["price_bias"]), source=lr["source"]) if lr else None
 
     # --- Start / Stop ----------------------------------------------------------
     def agent_names(self) -> list[str]:

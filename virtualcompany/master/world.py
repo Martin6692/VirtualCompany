@@ -16,26 +16,34 @@ from __future__ import annotations
 
 import json
 import logging
+import tempfile
 import threading
 import time
 import uuid
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 from virtualcompany.common import messages as m
 from virtualcompany.common.config import Config
 from virtualcompany.master.bank import Bank
+from virtualcompany.common.modelstore import ModelCatalog
+from virtualcompany.master.backup import BackupService
 from virtualcompany.master.broker import Broker
 from virtualcompany.master.events import EventManager
 from virtualcompany.master.history import History
 from virtualcompany.master.ideas import IdeaReviewer
 from virtualcompany.master.labor import CityPayroll, LaborMarket
 from virtualcompany.master.ledger import SYSTEM_BANK, SYSTEM_STATE, Ledger, LedgerError
+from virtualcompany.master.lifecycle import Barrier, CheckpointError, LifecycleMixin  # noqa: F401
 from virtualcompany.master.logs import LogBuffer
+from virtualcompany.master.machines import MachineRegistry
 from virtualcompany.master.market import ClearingResult, Market, OrderRejected
 from virtualcompany.master.production import Production, ProductionError
+from virtualcompany.master.saves import SaveStore
+from virtualcompany.master.warnings import Warnings
 
 log = logging.getLogger(__name__)
 
@@ -55,20 +63,26 @@ class NodeInfo:
     paused: bool = False
     agents: list[str] = field(default_factory=list)
     status: dict[str, Any] = field(default_factory=dict)
+    stateful: bool = False          # schickt zum Stichtag seinen Stand
+    state_synced: bool = True       # hat den Stand des Masters schon (False nach Savegame-Laden/Neustart)
 
     def online(self, now: float) -> bool:
         return now - self.last_seen < NODE_TIMEOUT
 
-    def to_dict(self, now: float) -> dict[str, Any]:
+    def to_dict(self, now: float, frozen: bool = False) -> dict[str, Any]:
         return {"id": self.id, "role": self.role, "online": self.online(now), "paused": self.paused,
+                "frozen": frozen,
                 "last_seen": round(now - self.last_seen, 1) if self.last_seen else None,
                 "agents": self.agents, "status": self.status}
 
 
-class World:
+class World(LifecycleMixin):
+    NODE_TIMEOUT = NODE_TIMEOUT
+
     def __init__(self, config: Config, ledger: Ledger, broker: Broker, market: Market,
                  production: Production, ideas: IdeaReviewer, events: EventManager, logs: LogBuffer,
-                 labor: LaborMarket | None = None):
+                 labor: LaborMarket | None = None, saves: SaveStore | None = None,
+                 backup: BackupService | None = None, models: ModelCatalog | None = None):
         self.config = config
         self.ledger = ledger
         self.broker = broker
@@ -81,7 +95,26 @@ class World:
         self.bank = Bank(self)                 # Zentralbank: Leitzins, Kredite, Sparkonten
 
         self.tick = int(ledger.get_meta("tick", "0") or 0)
-        self.running = False
+        self.phase = "lobby"                   # lobby | running | paused | ending | ended
+        self.freeze_missing = False            # Rollen ohne Client einfrieren (ab "Start" in der Leitstelle)
+        self.warnings = Warnings()
+        self.registry = MachineRegistry(ledger)
+        if saves is None:
+            if config.saves_dir:
+                saves_dir = Path(config.saves_dir)
+            elif ledger.path == ":memory:":
+                saves_dir = Path(tempfile.mkdtemp(prefix="vc-saves-"))
+            else:
+                saves_dir = Path(ledger.path).parent / "saves"
+            saves = SaveStore(saves_dir, config.keep_auto_saves)
+        self.saves = saves
+        self.backup = backup or BackupService(ledger, config.backup_path, config.backup_keep_days,
+                                              config.backup_interval_hours)
+        self.models = models or ModelCatalog(config.models_dir, config.model_file, config.model_name)
+        self._step_lock = threading.RLock()    # ein Tick (samt Versand) und ein Stichtag nie gleichzeitig
+        self._barrier: Barrier | None = None
+        self._next_checkpoint: float | None = None
+        self.last_checkpoint: dict[str, Any] = {"tick": None, "time": None, "ts": None}
         self.ticks_per_second = config.ticks_per_second
         self.invariant_problems: list[str] = []
         self.central = None                    # Zentralfirmen (bootstrap hängt sie ein)
@@ -99,31 +132,51 @@ class World:
 
         self.chats: dict[tuple[str, str], deque[dict[str, Any]]] = {}   # (Knoten, Person) -> Gespräch
         self._pending_asks: dict[str, tuple[str, str, float]] = {}      # ask_id -> (Knoten, Person, Zeit)
-        self.machines: dict[str, dict[str, Any]] = {}   # Rechner-ID -> Angaben (Name, Hardware, zuletzt gesehen)
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     # --- Einrichtung -----------------------------------------------------------
+    def _ensure_accounts(self) -> None:
+        """Konten und Anlagen anlegen, die es noch nicht gibt (beim ersten Start mit Startkapital)."""
+        led = self.ledger
+        led.ensure_account(SYSTEM_BANK, "Zentralbank", "system", allow_negative=True)
+        led.ensure_account(SYSTEM_STATE, "Staat", "system", allow_negative=True)
+        for f in self.config.firms:
+            if led.ensure_account(f.id, f.name, "firm", tick=self.tick) and f.start_capital > 0:
+                led.transfer(SYSTEM_BANK, f.id, f.start_capital, "start_capital", "Startkapital", self.tick)
+            self.production.register(f.id, f.labor_per_tick, f.recipes)
+        for c in self.config.cities:
+            if led.ensure_account(c.id, f"{c.name} (Stadtkasse)", "city", tick=self.tick) and c.treasury > 0:
+                led.transfer(SYSTEM_BANK, c.id, c.treasury, "start_capital", "Startkapital", self.tick)
+            hh = c.households_account
+            if led.ensure_account(hh, f"{c.name} (Haushalte)", "households", tick=self.tick) \
+                    and c.households_capital > 0:
+                led.transfer(SYSTEM_BANK, hh, c.households_capital, "start_capital", "Ersparnisse", self.tick)
+
+    def _migrate_assignments(self) -> None:
+        """Alte Datenbanken: Zuteilungen standen in meta["assignments"], jetzt in der Rechnertabelle."""
+        try:
+            old = dict(json.loads(self.ledger.get_meta("assignments", "{}") or "{}"))
+        except ValueError:
+            old = {}
+        for machine, node in old.items():
+            if self.registry.get(machine) is None:
+                self.registry.touch(machine)
+                self.registry.approve(machine, node)
+        if old:
+            self.ledger.set_meta("assignments", "{}")
+
     def setup(self) -> None:
-        """Konten anlegen (nur beim ersten Start mit Startkapital) und Inbox abonnieren."""
+        """Vom letzten vollständigen Stichtag starten (falls es einen gibt), Konten anlegen, Inbox abonnieren.
+        Die Welt beginnt in der Lobby: Die Uhr steht, bis die Leitstelle "Start" drückt."""
         with self._lock:
-            led = self.ledger
-            led.ensure_account(SYSTEM_BANK, "Zentralbank", "system", allow_negative=True)
-            led.ensure_account(SYSTEM_STATE, "Staat", "system", allow_negative=True)
-            for f in self.config.firms:
-                if led.ensure_account(f.id, f.name, "firm", tick=self.tick) and f.start_capital > 0:
-                    led.transfer(SYSTEM_BANK, f.id, f.start_capital, "start_capital", "Startkapital", self.tick)
-                self.production.register(f.id, f.labor_per_tick, f.recipes)
-            for c in self.config.cities:
-                if led.ensure_account(c.id, f"{c.name} (Stadtkasse)", "city", tick=self.tick) and c.treasury > 0:
-                    led.transfer(SYSTEM_BANK, c.id, c.treasury, "start_capital", "Startkapital", self.tick)
-                hh = c.households_account
-                if led.ensure_account(hh, f"{c.name} (Haushalte)", "households", tick=self.tick) \
-                        and c.households_capital > 0:
-                    led.transfer(SYSTEM_BANK, hh, c.households_capital, "start_capital", "Ersparnisse", self.tick)
+            self.restore_latest_on_startup()
+            self._ensure_accounts()
             self.bank.setup()
-            self.invariant_problems = led.check_invariants()
+            self._migrate_assignments()
+            self.invariant_problems = self.ledger.check_invariants()
+            led = self.ledger
         self.broker.subscribe(m.CH_INBOX, self._on_message)
         self.logs.add("master", f"Welt bereit bei Tick {self.tick}: {len(self.config.firms)} Firma(en), "
                                 f"{len(self.config.cities)} Stadt/Städte", tick=self.tick)
@@ -136,25 +189,22 @@ class World:
         t = self.tick if tick is None else tick
         return (self.config.start_time + timedelta(minutes=t * self.config.minutes_per_tick)).isoformat()
 
-    def start(self) -> None:
-        self.running = True
-        self.logs.add("master", "Welt läuft", tick=self.tick)
-
-    def pause(self) -> None:
-        self.running = False
-        self.logs.add("master", "Welt pausiert", tick=self.tick)
-
     def set_speed(self, ticks_per_second: float) -> float:
         tps = max(MIN_TPS, min(MAX_TPS, float(ticks_per_second)))
         self.ticks_per_second = tps
         return tps
 
     def step(self) -> int:
+        with self._step_lock:
+            return self._step()
+
+    def _step(self) -> int:
         with self._lock:
+            frozen = self.frozen_nodes()
             self.tick += 1
             tick = self.tick
             result = self.market.clear(tick)
-            payroll = self.labor.step(tick)
+            payroll = self.labor.step(tick, self._frozen_accounts(frozen))
             bank_out = self.bank.step(tick)
             ended = self.events.expire(tick)
             self.history.record(self, tick, result.trades)
@@ -171,11 +221,11 @@ class World:
                 m.T_EVENT, "master", {"action": "ended", "event": ev.to_dict()}, tick))
         if self.central is not None:
             self.central.step(tick)               # Zentralfirmen: Tagesgebühren, Ereignis-Takt
-        self._notify_clearing(result, tick)
-        self._notify_payroll(payroll, tick)
+        self._notify_clearing(result, tick, frozen)
+        self._notify_payroll(payroll, tick, frozen)
         self.bank.publish(bank_out, tick)
         self.broker.publish(m.CH_TICK, m.make_message(m.T_TICK, "master", tick_data, tick))
-        self._publish_accounts(tick)
+        self._publish_accounts(tick, frozen)
         return tick
 
     def _tick_payload(self, tick: int) -> dict[str, Any]:
@@ -185,6 +235,7 @@ class World:
             "sim_time": self.sim_time(tick),
             "minutes_per_tick": self.config.minutes_per_tick,
             "running": self.running,
+            "phase": self.phase,
             "ticks_per_second": self.ticks_per_second,
             "market": {g["id"]: {k: g[k] for k in ("last_price", "volume", "best_bid", "best_ask")}
                        for g in market},
@@ -193,27 +244,27 @@ class World:
             "mood": self.events.mood(tick),
         }
 
-    def _notify_clearing(self, result: ClearingResult, tick: int) -> None:
+    def _notify_clearing(self, result: ClearingResult, tick: int, frozen: set[str] = frozenset()) -> None:
         if result.trades:
             self.broker.publish(m.CH_TRADES, m.make_message(
                 m.T_TRADES, "master", {"trades": [t.to_dict() for t in result.trades]}, tick))
         for t in result.trades:
             for account, side, oid in ((t.buyer, "buy", t.buy_order), (t.seller, "sell", t.sell_order)):
                 node = self.owners.get(account)
-                if node:
+                if node and node not in frozen:
                     self.broker.publish(m.ch_reply(node), m.make_message(
                         m.T_FILL, "master", {**t.to_dict(), "account": account, "side": side, "order_id": oid},
                         tick))
         for order, reason in [(o, r) for o, r in result.dropped] + [(o, "expired") for o in result.expired]:
             node = self.owners.get(order.account)
-            if node:
+            if node and node not in frozen:
                 self.broker.publish(m.ch_reply(node), m.make_message(
                     m.T_ORDER_CLOSED, "master", {"order": order.to_dict(), "reason": reason}, tick))
 
-    def _notify_payroll(self, payroll: dict[str, CityPayroll], tick: int) -> None:
+    def _notify_payroll(self, payroll: dict[str, CityPayroll], tick: int, frozen: set[str] = frozenset()) -> None:
         for c in self.config.cities:
             pr = payroll.get(c.id)
-            if pr is None or not self.labor.openings:
+            if pr is None or not self.labor.openings or c.node in frozen:
                 continue
             self.broker.publish(m.ch_reply(c.node), m.make_message(m.T_PAYROLL, "master", {
                 "city": c.id, "paid": {str(k): v for k, v in pr.paid.items()},
@@ -234,11 +285,13 @@ class World:
                          "recipes": self.production.allowed(account)})
         return view
 
-    def _publish_accounts(self, tick: int) -> None:
+    def _publish_accounts(self, tick: int, frozen: set[str] = frozenset()) -> None:
         by_node: dict[str, list[str]] = {}
         for account, node in self.owners.items():
             by_node.setdefault(node, []).append(account)
         for node, accounts in by_node.items():
+            if node in frozen:
+                continue
             with self._lock:
                 data = {"accounts": {a: self._account_view(a, tick) for a in accounts}}
             self.broker.publish(m.ch_reply(node), m.make_message(m.T_ACCOUNTS, "master", data, tick))
@@ -256,18 +309,29 @@ class World:
 
     def _run(self) -> None:
         next_at = time.monotonic()
+        last_check = 0.0
         while not self._stop.is_set():
-            if not self.running:
-                self._stop.wait(0.1)
+            now = time.monotonic()
+            if now - last_check >= 1.0:
+                last_check = now
+                try:
+                    self.housekeeping()
+                except Exception:
+                    log.exception("Fehler im Wächter")
+            if not self.running or self._barrier is not None:
+                self._stop.wait(0.05)
                 next_at = time.monotonic()
                 continue
             try:
+                if self.checkpoint_due():
+                    self.begin_checkpoint("auto", "Stichtag")
+                    continue
                 self.step()
             except Exception:
                 log.exception("Fehler im Welttakt")
                 self.logs.add("master", "Fehler im Welttakt – Welt angehalten (Details im Server-Log)",
                               level="error", tick=self.tick)
-                self.running = False
+                self.pause()
             next_at += 1.0 / self.ticks_per_second
             delay = next_at - time.monotonic()
             if delay < 0:
@@ -331,7 +395,7 @@ class World:
             "role": "agent", "text": str(data.get("text", ""))[:1000], "tick": self.tick,
             "source": str(data.get("source", "")), "activity": str(data.get("activity", ""))[:200]})
 
-    # --- Zuteilung der Rechner -------------------------------------------------
+    # --- Anmeldung und Freigabe der Rechner -------------------------------------
     def slots(self) -> list[tuple[str, str]]:
         """Alle Plätze der Welt (Knoten, Rolle) in fester Reihenfolge: erst Firmen, dann Stadt-Knoten."""
         out: list[tuple[str, str]] = [(f.node, "firm") for f in self.config.firms]
@@ -341,81 +405,133 @@ class World:
         return out
 
     def assignments(self) -> dict[str, str]:
-        try:
-            return dict(json.loads(self.ledger.get_meta("assignments", "{}") or "{}"))
-        except ValueError:
-            return {}
-
-    def _save_assignments(self, asg: dict[str, str]) -> None:
-        self.ledger.set_meta("assignments", json.dumps(asg))
+        """Rechner -> Platz für alle freigegebenen Rechner (nur Plätze, die es in der Konfiguration gibt)."""
+        valid = dict(self.slots())
+        return {k: v for k, v in self.registry.assignments().items() if v in valid}
 
     def _entities(self, node: str) -> list[str]:
         return ([f.id for f in self.config.firms if f.node == node] +
                 [c.id for c in self.config.cities if c.node == node])
 
     def _assignment_message(self, machine: str, node: str | None, error: str = "") -> dict[str, Any]:
+        rec = self.registry.get(machine) or {}
         role = dict(self.slots()).get(node or "", "")
+        if node:
+            error = ""
+        elif not error:
+            error = "abgelehnt" if rec.get("rejected") else "wartet auf die Freigabe in der Leitstelle"
         data = {"ok": bool(node), "machine": machine, "node": node, "role": role,
                 "entities": self._entities(node) if node else [], "error": error,
-                "config": self.config.raw_text if node else ""}
+                "waiting": not node, "rejected": bool(rec.get("rejected")), "phase": self.phase,
+                "mac": rec.get("mac", ""),
+                "config": self.config.raw_text if node else "",
+                "state": self.node_state(node) if node else None,
+                "model": self.models.default() if node else None,
+                "web_port": self.config.web_port}
         return m.make_message(m.T_ASSIGNMENT, "master", data, self.tick)
 
     def _handle_assign(self, machine: str, data: dict[str, Any]) -> None:
+        """Ein Rechner meldet sich (neu, nach einem Neustart oder als Lebenszeichen)."""
+        reply: dict[str, Any] | None
         with self._lock:
-            info = self.machines.setdefault(machine, {})
-            info.update({"hostname": str(data.get("hostname", ""))[:100], "last_seen": time.time(),
-                         "hardware": dict(data.get("hardware") or {})})
+            is_new = self.registry.get(machine) is None
+            rec = self.registry.touch(machine, str(data.get("hostname", "")), dict(data.get("hardware") or {}),
+                                      str(data.get("mac", "")), time.time())
+            name = rec["hostname"] or machine
+            if is_new:
+                self.logs.add("master", f"Neuer Rechner {name} ({rec['mac'] or machine}) wartet auf die "
+                                        "Freigabe in der Leitstelle", tick=self.tick)
             valid = dict(self.slots())
-            asg = {k: v for k, v in self.assignments().items() if v in valid}
-            node = asg.get(machine)
+            node = rec["node"] if rec["status"] == "approved" else None
+            if node and node not in valid:
+                self.registry.release(machine)
+                node = None
+            if rec["wipe_pending"]:
+                reply = self._wipe_message()            # er war beim Beenden nicht erreichbar
+            elif data.get("beat") and node and data.get("node") == node:
+                reply = None                            # Lebenszeichen, nichts hat sich geändert
+            else:
+                reply = self._assignment_message(machine, node)
+                if node:
+                    info = self.nodes.setdefault(node, NodeInfo(node, role=valid[node]))
+                    info.state_synced = True            # der Stand steckt in der Zuteilung
+        if reply is not None:
+            self.broker.publish(m.ch_reply(machine), reply)
+
+    def approve(self, machine: str, node: str | None = None) -> str:
+        """Leitstelle: Rechner freigeben. Ohne Platz: der nächste freie. Gibt den Platz zurück."""
+        with self._lock:
+            if self.registry.get(machine) is None:
+                raise KeyError(f"unbekannter Rechner: {machine}")
             if node is None:
-                free = [n for n, _ in self.slots() if n not in asg.values()]
-                if free:
-                    node = asg[machine] = free[0]
-                    self._save_assignments(asg)
-                    self.logs.add("master", f"Rechner {info['hostname'] or machine} bekommt die Rolle {node} "
-                                            f"({valid[node]})", tick=self.tick)
-            info["node"] = node
-            reply = self._assignment_message(machine, node,
-                                             "" if node else "alle Plätze der Welt sind vergeben")
+                taken = set(self.assignments().values())
+                free = [n for n, _ in self.slots() if n not in taken]
+                if not free:
+                    raise ValueError("alle Plätze der Welt sind vergeben")
+                node = free[0]
+        self.assign(machine, node)
+        return node
+
+    def reject(self, machine: str) -> None:
+        """Leitstelle: Rechner ablehnen. Er bekommt keine Rolle und wartet weiter (oder verliert seine)."""
+        with self._lock:
+            if self.registry.get(machine) is None:
+                raise KeyError(f"unbekannter Rechner: {machine}")
+            self.registry.release(machine, rejected=True)
+            self.logs.add("master", f"Rechner {machine} abgelehnt", tick=self.tick)
+            reply = self._assignment_message(machine, None)
         self.broker.publish(m.ch_reply(machine), reply)
 
     def assign(self, machine: str, node: str | None) -> None:
         """Leitstelle: einem Rechner einen Platz zuweisen (Platz wird dem bisherigen Rechner entzogen)
-        oder die Zuteilung aufheben (node=None)."""
+        oder die Zuteilung aufheben (node=None, der Rechner wartet dann wieder auf Freigabe)."""
         with self._lock:
             valid = dict(self.slots())
             if node is not None and node not in valid:
                 raise KeyError(f"unbekannter Platz: {node}")
-            if machine not in self.machines and machine not in self.assignments():
+            if self.registry.get(machine) is None:
                 raise KeyError(f"unbekannter Rechner: {machine}")
-            asg = {k: v for k, v in self.assignments().items() if v in valid}
+            asg = self.assignments()
             evicted = [k for k, v in asg.items() if v == node and k != machine] if node else []
             for k in evicted:
-                del asg[k]
-            asg.pop(machine, None)
+                self.registry.release(k)
             if node:
-                asg[machine] = node
-            self._save_assignments(asg)
-            for k in [machine, *evicted]:
-                self.machines.setdefault(k, {})["node"] = asg.get(k)
-            replies = {k: self._assignment_message(k, asg.get(k), "" if asg.get(k) else "nicht mehr zugeteilt")
+                self.registry.approve(machine, node)
+                info = self.nodes.setdefault(node, NodeInfo(node, role=valid[node]))
+                info.state_synced = True
+            else:
+                self.registry.release(machine)
+            replies = {k: self._assignment_message(k, node if k == machine else None,
+                                                   "" if k == machine and node else "nicht mehr zugeteilt")
                        for k in [machine, *evicted]}
             self.logs.add("master", f"Zuteilung: {machine} -> {node or 'nichts'}", tick=self.tick)
         for k, reply in replies.items():
             self.broker.publish(m.ch_reply(k), reply)
 
     def machine_list(self, now: float) -> list[dict[str, Any]]:
-        asg = self.assignments()
+        valid = dict(self.slots())
         out = []
-        for mid in sorted(set(self.machines) | set(asg)):
-            info = self.machines.get(mid, {})
-            node = asg.get(mid)
+        for rec in self.registry.all():
+            node = rec["node"] if rec["status"] == "approved" and rec["node"] in valid else None
             n = self.nodes.get(node) if node else None
-            out.append({"machine": mid, "hostname": info.get("hostname", ""), "node": node,
-                        "role": dict(self.slots()).get(node or "", ""), "hardware": info.get("hardware", {}),
-                        "online": bool(n and n.online(now)),
-                        "seen": round(now - info["last_seen"], 1) if info.get("last_seen") else None})
+            alive = bool(rec["last_seen"] and time.time() - rec["last_seen"] < NODE_TIMEOUT) or bool(
+                n and n.online(time.time()))
+            if node is None:
+                status = "waiting"
+            elif not alive:
+                status = "offline"
+            elif n is not None and n.online(time.time()):
+                status = "online"
+            else:
+                status = "approved"
+            cp_ts = rec["checkpoint_ts"]
+            out.append({"machine": rec["id"], "mac": rec["mac"], "hostname": rec["hostname"],
+                        "hardware": rec["hardware"], "status": status, "node": node,
+                        "role": valid.get(node or "", ""), "online": alive,
+                        "rejected": rec["rejected"],
+                        "seen": round(now - rec["last_seen"], 1) if rec["last_seen"] else None,
+                        "checkpoint_tick": rec["checkpoint_tick"],
+                        "checkpoint_age": round(time.time() - cp_ts, 1) if cp_ts else None})
         return out
 
     def _on_message(self, channel: str, msg: dict[str, Any]) -> None:
@@ -424,6 +540,9 @@ class World:
             return
         if typ == m.T_ASSIGN:
             self._handle_assign(sender, data)
+            return
+        if typ == m.T_WIPED:
+            self._on_wiped(sender, data)
             return
         with self._lock:
             node = self.nodes.setdefault(sender, NodeInfo(sender))
@@ -445,7 +564,10 @@ class World:
         if typ == m.T_HELLO:
             node.role = str(data.get("role", node.role))
             node.agents = [str(a) for a in data.get("agents", [])][:50]
+            node.stateful = bool(data.get("stateful", False))
             self.logs.add(node.id, "angemeldet", tick=tick)
+            if node.stateful and not node.state_synced:       # Master wurde neu gestartet / Savegame geladen
+                self._push_state(node.id)
             return {"ok": True, "tick": tick, "sim_time": self.sim_time(),
                     "accounts": sorted(a for a, n in self.owners.items() if n == node.id),
                     "paused": node.paused}
@@ -457,6 +579,10 @@ class World:
         if typ == m.T_LOG:
             self.logs.add(node.id, str(data.get("text", ""))[:2000], level=str(data.get("level", "info")),
                           agent=data.get("agent"), tick=tick)
+            return None
+
+        if typ == m.T_STATE:
+            self._on_state(node.id, data)
             return None
 
         if node.paused:
@@ -562,6 +688,7 @@ class World:
         return {"id": f.id, "name": f.name, "node": f.node, "workers": f.workers,
                 **self._account_view(f.id, self.tick),
                 "online": bool(node and node.online(now)), "paused": bool(node and node.paused),
+                "frozen": f.node in self.frozen_nodes(now),
                 "agents": node.agents if node else [], "status": node.status if node else {}}
 
     def _city_view(self, c, now: float) -> dict[str, Any]:
@@ -572,6 +699,7 @@ class World:
                 "households": {"account": hh, "balance": self.ledger.balance(hh),
                                "holdings": self.ledger.holdings(hh)},
                 "online": bool(node and node.online(now)), "paused": bool(node and node.paused),
+                "frozen": c.node in self.frozen_nodes(now),
                 "status": self._city_status(node, c.id)}
 
     @staticmethod
@@ -584,6 +712,7 @@ class World:
     def snapshot(self) -> dict[str, Any]:
         now = time.time()
         with self._lock:
+            frozen = self.frozen_nodes(now)
             system = [{"id": a["id"], "name": a["name"], "balance": a["balance"]}
                       for a in self.ledger.accounts("system")]
             circulation = sum(a["balance"] for a in self.ledger.accounts() if a["kind"] != "system")
@@ -593,6 +722,7 @@ class World:
                 "tick": self.tick,
                 "sim_time": self.sim_time(),
                 "running": self.running,
+                "phase": self.phase,
                 "ticks_per_second": self.ticks_per_second,
                 "firms": [self._firm_view(f, now) for f in self.config.firms],
                 "cities": [self._city_view(c, now) for c in self.config.cities],
@@ -600,6 +730,11 @@ class World:
                 "bank": self.bank.summary(),
                 "machines": self.machine_list(now),
                 "free_slots": [n for n, _ in self.slots() if n not in self.assignments().values()],
+                "checkpoint": {"last_tick": self.last_checkpoint["tick"], "last_time": self.last_checkpoint["time"],
+                               "interval_minutes": self.config.checkpoint_minutes,
+                               "pending": self._barrier.pending if self._barrier else []},
+                "warnings": self.warnings.list(),
+                "saves": self.saves.list(),
                 "money": {"system": system, "circulation": circulation,
                           "total": self.ledger.total_money(), "problems": self.invariant_problems},
                 "market": self.market.snapshot(),
@@ -610,7 +745,7 @@ class World:
                                "duration": t.duration} for t in self.config.event_types.values()],
                     "demand_factors": self.events.demand_factors(self.tick, list(self.config.goods)),
                 },
-                "nodes": [n.to_dict(now) for n in self.nodes.values()],
+                "nodes": [n.to_dict(now, n.id in frozen) for n in self.nodes.values()],
                 "ideas": list(self.ideas.recent)[-20:][::-1],
             }
 

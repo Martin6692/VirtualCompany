@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -14,12 +15,31 @@ MAX_ITEMS = 60
 
 
 class FirmMemory:
-    def __init__(self, path: str | os.PathLike | None = None):
+    def __init__(self, path: str | os.PathLike | None = None, state: dict[str, Any] | None = None):
         self.path = Path(path) if path else None
-        self.data: dict[str, Any] = {"notes": [], "goals": [], "lessons": [], "price_bias": {},
-                                     "last_tick": 0}
+        self.data: dict[str, Any] = self._blank()
         self.dirty = False
         self.load()
+        if state is not None:
+            self.load_state(state)
+
+    @staticmethod
+    def _blank() -> dict[str, Any]:
+        return {"notes": [], "goals": [], "lessons": [], "price_bias": {}, "last_tick": 0}
+
+    # --- Stand beim Master (Stichtag) ------------------------------------------
+    def to_state(self) -> dict[str, Any]:
+        """Das ganze Gedächtnis als JSON-fähiges Wörterbuch (liegt dauerhaft auf dem Master)."""
+        return copy.deepcopy(self.data)
+
+    def load_state(self, state: dict[str, Any]) -> None:
+        self.data = self._blank()
+        self.data.update(copy.deepcopy(state))
+        self.dirty = self.path is not None
+
+    @classmethod
+    def from_state(cls, state: dict[str, Any], path: str | os.PathLike | None = None) -> "FirmMemory":
+        return cls(path, state=state)
 
     def load(self) -> None:
         if self.path and self.path.exists():
@@ -79,6 +99,6 @@ class FirmMemory:
         return [i["text"] for i in self.data.get(key, [])[-n:]]
 
     def clear(self) -> None:
-        self.data = {"notes": [], "goals": [], "lessons": [], "price_bias": {}, "last_tick": 0}
+        self.data = self._blank()
         self.dirty = True
         self.save()

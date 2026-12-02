@@ -69,6 +69,28 @@ CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+-- Rechner der Welt (Anmeldung, Freigabe, Hardware). Überleben Neustarts und Savegame-Laden.
+CREATE TABLE IF NOT EXISTS machines (
+    id              TEXT PRIMARY KEY,
+    mac             TEXT NOT NULL DEFAULT '',
+    hostname        TEXT NOT NULL DEFAULT '',
+    hardware        TEXT NOT NULL DEFAULT '{}',
+    status          TEXT NOT NULL DEFAULT 'waiting',   -- waiting | approved
+    node            TEXT,
+    rejected        INTEGER NOT NULL DEFAULT 0,
+    wipe_pending    INTEGER NOT NULL DEFAULT 0,
+    first_seen      REAL NOT NULL DEFAULT 0,
+    last_seen       REAL NOT NULL DEFAULT 0,
+    checkpoint_tick INTEGER,
+    checkpoint_ts   REAL
+);
+-- Letzter vollständiger Stand jedes Knotens (Stadt, Firma). Gehört zum Savegame.
+CREATE TABLE IF NOT EXISTS node_states (
+    node  TEXT PRIMARY KEY,
+    tick  INTEGER NOT NULL,
+    ts    REAL NOT NULL,
+    state TEXT NOT NULL
+);
 """
 
 
@@ -103,6 +125,7 @@ def _positive_int(value: Any, what: str) -> int:
 class Ledger:
     def __init__(self, path: str | Path = ":memory:"):
         path = str(path)
+        self.path = path
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         # isolation_level=None: Transaktionen steuern wir selbst (BEGIN/COMMIT)
@@ -142,6 +165,56 @@ class Ledger:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    # --- Allgemeiner Zugriff für Rechnerliste, Knotenstände u. Ä. ---------------
+    def query(self, sql: str, params: tuple = ()) -> list[dict[str, Any]]:
+        with self._lock:
+            return [dict(r) for r in self._conn.execute(sql, params)]
+
+    def execute(self, sql: str, params: tuple = ()) -> int:
+        """Eine Schreibanweisung in einer eigenen Transaktion. Gibt die Zahl geänderter Zeilen zurück."""
+        with self._tx() as c:
+            return c.execute(sql, params).rowcount
+
+    # --- Sichern und Zurückspielen (Savegame, tägliche Sicherung) --------------
+    def snapshot_to(self, target: str | Path) -> int:
+        """Konsistente Kopie der ganzen Datenbank in eine neue Datei (SQLite-Backup). Gibt die Größe zurück."""
+        target = Path(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            target.unlink()
+        with self._lock:
+            dst = sqlite3.connect(str(target))
+            try:
+                self._conn.backup(dst)
+                dst.execute("PRAGMA journal_mode = DELETE")   # eine einzige, in sich geschlossene Datei
+            finally:
+                dst.close()
+        return target.stat().st_size
+
+    def restore_from(self, source: str | Path, keep_tables: tuple[str, ...] = ("machines",)) -> None:
+        """Den ganzen Inhalt durch den einer gesicherten Datei ersetzen. Die genannten Tabellen
+        (Rechnerliste) behalten ihren aktuellen Inhalt."""
+        source = str(source)
+        with self._lock:
+            kept = {t: self.query(f"SELECT * FROM {t}") for t in keep_tables}
+            src = sqlite3.connect(source)
+            try:
+                src.backup(self._conn)
+            finally:
+                src.close()
+            self._conn.execute("PRAGMA foreign_keys = ON")
+            if self.path != ":memory:":
+                self._conn.execute("PRAGMA journal_mode = WAL")
+                self._conn.execute("PRAGMA synchronous = NORMAL")
+            self._conn.executescript(SCHEMA)       # ältere Sicherungen kennen neuere Tabellen noch nicht
+            with self._tx() as c:
+                for table, rows in kept.items():
+                    c.execute(f"DELETE FROM {table}")
+                    for row in rows:
+                        cols = ", ".join(row)
+                        c.execute(f"INSERT INTO {table}({cols}) VALUES({', '.join('?' * len(row))})",
+                                  tuple(row.values()))
 
     # --- Meta (kleine Schlüssel/Wert-Ablage) -----------------------------------
     def get_meta(self, key: str, default: str | None = None) -> str | None:

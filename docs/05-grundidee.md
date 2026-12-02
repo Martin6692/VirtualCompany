@@ -1,6 +1,6 @@
 # Grundidee: Eine lebende Welt mit Bewusstsein, Banken und Zentralfirmen
 
-Stand 2026-12-02. Entstanden aus einem langen Fragebogen mit Martin. Das hier ist der **Zielzustand**, noch nicht gebaut. Gebaut ist bisher die Spiel-Engine aus [Schritt 4](04-spiel-engine.md) (Bürger mit Bedürfnissen, Firmen mit Chef, Arbeitsmarkt, Zuteilung der Clients, Chatbox).
+Stand 2026-12-02. Entstanden aus einem langen Fragebogen mit Martin. Das hier ist der **Zielzustand**, zum Teil gebaut. Gebaut ist die Spiel-Engine aus [Schritt 4](04-spiel-engine.md) (Bürger mit Bedürfnissen, Firmen mit Chef, Arbeitsmarkt, Chatbox) und der Lebenszyklus der Simulation (Anmeldung per MAC-Adresse, Freigabe, Stichtag, Savegames, Beenden; siehe unten und Abschnitt „Lebenszyklus einer Simulation“ in Schritt 4).
 
 ## Leitbild
 
@@ -92,13 +92,20 @@ Damit nichts im Gesamtkontext ertrinkt, bekommt **jede große Aufgabe einen eige
 6. **Zentralfirmen und Ereignis-Motor**
 7. **Materialliste, Patente, Wettbewerb, Insolvenz und Neugründung**
 
-## Als Nächstes: Anmeldung und Datenhaltung umbauen (Agent 0)
-Geklärt, noch nicht gebaut:
-1. Client meldet die **MAC-Adresse** statt der Systemkennung (behebt den Fehler, dass alle diskless Clients gleich aussehen).
-2. Neue Rechner stehen als **wartend** in der Leitstelle und brauchen eine **Freigabe**; Hardware wird dauerhaft gespeichert.
-3. Zustand der Stadt (**jeder Bürger mit Geldbörse und Vorrat**) und das Chef-Gedächtnis wandern **auf den Master**; der Client lädt beim Start und schreibt regelmäßig zurück.
-4. Fällt ein Client aus, **pausiert** seine Firma oder Stadt (Welt dort friert ein).
-5. **Tägliche Sicherung und Savegames** in der Leitstelle.
+## Anmeldung und Datenhaltung umbauen (Agent 0): gebaut
+Alles Geklärte ist umgesetzt, getestet (auch verteilt über ein echtes Redis) und in [Schritt 4](04-spiel-engine.md#lebenszyklus-einer-simulation) beschrieben:
+- [x] Client meldet die **MAC-Adresse** statt der Systemkennung (Kennung `pc-<mac>`).
+- [x] Neue Rechner stehen als **wartend** in der Leitstelle und brauchen eine **Freigabe** (`approve`/`reject`/`assign`); Hardware, Name und „zuletzt gesehen“ werden dauerhaft gespeichert.
+- [x] Phasen der Welt: Lobby (Uhr steht), dann `POST /api/sim/start`, läuft, Pause, Beenden (`/api/sim/stop`).
+- [x] Zustand der Stadt (**jeder Bürger mit Geldbörse und Vorrat**) und das Chef-Gedächtnis liegen **auf dem Master**; der Client lädt beim Beitritt und schickt zum Stichtag.
+- [x] **Gemeinsamer Stichtag** alle 10 Echt-Minuten: Der Master speichert die ganze Welt (Datenbank + alle Knotenstände) als ein Savegame, nur vollständige Stichtage zählen; nach Absturz startet er vom letzten vollständigen.
+- [x] Fällt ein Client aus, **pausiert** seine Firma oder Stadt (Welt dort friert ein), die übrige Welt läuft weiter.
+- [x] **Savegames** (benennen, auflisten, laden, löschen) und **tägliche Sicherung** auf einen eigenen Pfad mit Aufbewahrungsdauer.
+- [x] **Geordnetes Beenden:** Endstand holen, Clients löschen alles (Gedächtnis, Modell, Zwischenspeicher, Logs) und fahren herunter; nicht erreichbare Clients erscheinen als Warnung und löschen beim nächsten Kontakt.
+- [x] **Modelle** liegen auf dem Master; ein Client holt sie beim Beitritt (HTTP im Intranet, Prüfsumme).
+- [x] **Warnungen** in der Leitstelle (Client verstummt, Stichtag unvollständig, Client beim Beenden nicht erreichbar, Sicherung fehlgeschlagen).
+
+Noch offen aus diesem Block: die Bedienung in der Leitstelle (Freigabe-Knopf, Start/Beenden, Savegame-Liste, Warnungen; die Schnittstelle dafür steht) und die Reaktion von Gericht/Zentralbank, wenn ein Client sehr lange fehlt (siehe offene Punkte).
 
 ## Offene Punkte
 - Welches Sprachmodell (nach der Hardware-Messung).

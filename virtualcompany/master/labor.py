@@ -87,6 +87,15 @@ class LaborMarket:
         self._load()
 
     # --- Speichern -------------------------------------------------------------
+    def reload(self) -> None:
+        """Verträge und Stellen neu aus der Datenbank lesen (nach dem Laden eines Savegames)."""
+        with self._lock:
+            self.openings.clear()
+            self.applicants.clear()
+            self.contracts.clear()
+            self._dirty = False
+            self._load()
+
     def _load(self) -> None:
         raw = self.ledger.get_meta("labor")
         if not raw:
@@ -101,8 +110,8 @@ class LaborMarket:
         except (ValueError, TypeError):
             pass
 
-    def save(self) -> None:
-        if not self._dirty:
+    def save(self, force: bool = False) -> None:
+        if not self._dirty and not force:
             return
         self.ledger.set_meta("labor", json.dumps({
             "contracts": [c.__dict__ for c in self.contracts.values()],
@@ -173,13 +182,15 @@ class LaborMarket:
                     **self.stats}
 
     # --- Takt ------------------------------------------------------------------
-    def step(self, tick: int) -> dict[str, CityPayroll]:
+    def step(self, tick: int, frozen: frozenset[str] | set[str] = frozenset()) -> dict[str, CityPayroll]:
+        """`frozen`: Konten (Firmen, Städte), deren Rolle gerade keinen Client hat. Dort steht die Welt still:
+        keine Einstellungen, keine Löhne, keine Rückstände."""
         with self._lock:
             for k in [k for k, a in self.applicants.items() if tick - a.tick > APPLICANT_TTL]:
                 del self.applicants[k]
             self._fire_excess()
-            self._match(tick)
-            payroll = self._pay(tick)
+            self._match(tick, frozen)
+            payroll = self._pay(tick, frozen)
             for firm in self.openings:
                 self.production.set_workforce(firm, self._units(self.employees(firm)))
             if tick % SAVE_EVERY == 0:
@@ -194,10 +205,10 @@ class LaborMarket:
                 self.stats["fired"] += 1
                 self._dirty = True
 
-    def _match(self, tick: int) -> None:
+    def _match(self, tick: int, frozen: frozenset[str] | set[str] = frozenset()) -> None:
         for firm, op in sorted(self.openings.items(), key=lambda kv: -kv[1].wage):
             free = op.slots - self.employees(firm)
-            if free <= 0:
+            if free <= 0 or firm in frozen:
                 continue
             pool = sorted((a for a in self.applicants.values()
                            if (a.city, a.cid) not in self.contracts and a.min_wage <= op.wage), key=lambda a: -a.skill)
@@ -208,13 +219,16 @@ class LaborMarket:
                 self.stats["hired"] += 1
                 self._dirty = True
 
-    def _pay(self, tick: int) -> dict[str, CityPayroll]:
+    def _pay(self, tick: int, frozen: frozenset[str] | set[str] = frozenset()) -> dict[str, CityPayroll]:
         result: dict[str, CityPayroll] = {c: CityPayroll() for c in self._cities}
         tax_rate = self.config.income_tax
         by_firm: dict[str, list[Contract]] = {}
         for c in self.contracts.values():
             by_firm.setdefault(c.firm, []).append(c)
         for firm, staff in by_firm.items():
+            if firm in frozen:
+                continue
+            staff = [c for c in staff if c.city not in frozen]
             available = self.ledger.balance(firm)
             totals: dict[str, list[int]] = {}      # Stadt -> [netto, steuer]
             ended = []

@@ -19,12 +19,13 @@ ExecStart=/opt/virtualcompany/.venv/bin/python -m virtualcompany.master \
 Restart=on-failure
 RestartSec=3
 
-# Absicherung: der Dienst darf nur in sein Datenverzeichnis schreiben
+# Absicherung: der Dienst darf nur in sein Datenverzeichnis schreiben (und auf ein eingehängtes
+# Sicherungslaufwerk, falls VC_BACKUP_PATH dorthin zeigt)
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/var/lib/virtualcompany
+ReadWritePaths=/var/lib/virtualcompany -/mnt/backup -/media
 
 [Install]
 WantedBy=multi-user.target
