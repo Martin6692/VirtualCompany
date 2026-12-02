@@ -53,7 +53,9 @@ T_JOBS = "jobs"            # {account, slots, wage}: Firma schreibt Stellen aus 
 T_APPLY = "apply"          # {city, people: [{id, min_wage, skill}]}: arbeitslose Bürger bewerben sich
 T_QUIT = "quit"            # {city, ids}: Bürger kündigen
 T_ANSWER = "answer"        # {ask_id, agent, text, activity}: Antwort einer Person auf eine Frage
-T_ASSIGN = "assign"        # {machine, hostname}: Rechner fragt, welche Rolle er in der Welt bekommt
+T_MOVE = "move"            # {from_city, to_city, amount, household, persons}: ein Haushalt zieht in eine andere Stadt
+T_WEALTH = "wealth"        # {city, parent_balance, rows}: Haushalts- und Personenkonten (Sicht der Zentralbank)
+T_ASSIGN = "assign"       # {machine, hostname}: Rechner fragt, welche Rolle er in der Welt bekommt
 
 # --- Nachrichtentypen Master -> Knoten ------------------------------------------
 T_TICK = "tick"
@@ -66,6 +68,7 @@ T_EVENT = "event"
 T_TRADES = "trades"
 T_PAYROLL = "payroll"      # Master -> Stadt: {city, paid: {id: Netto}, employed: {id: Firma}}
 T_ASK = "ask"              # Master -> Knoten: {ask_id, agent, question} Frage an eine Person
+T_MIGRANT = "migrant"      # Master -> Stadt: {city, from_city, amount, household, persons}: Zuzug (Bürger-Übergabe)
 T_ASSIGNMENT = "assignment"  # Master -> Rechner: Rolle (node, role) und Weltkonfiguration
 
 

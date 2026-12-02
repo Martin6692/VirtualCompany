@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from virtualcompany.city import life
 from virtualcompany.city.engine import Batch, CityEngine
 from virtualcompany.common import messages as m
 from virtualcompany.common.config import CityConfig, Config
@@ -82,6 +83,9 @@ class CityNode(NodeBase):
                          {int(k): v for k, v in data.get("wages", {}).items()})
         e.credit_payroll({int(k): v for k, v in data["paid"].items()})
 
+    def on_migrants(self, data: dict[str, Any]) -> None:
+        life.on_migrants(self, data)          # Zuzug: Bürger-Übergabe vom Master
+
     # --- Kontenmeldung: die eigentliche Arbeit ---------------------------------
     def on_accounts(self, accounts: dict[str, dict[str, Any]]) -> None:
         status: dict[str, Any] = {"cities": {}, "tasks": [], "citizens": 0}
@@ -103,6 +107,7 @@ class CityNode(NodeBase):
         hh_acc = city.households_account
         e.init_wealth(hh["balance"])
         e.reconcile_goods(hh["holdings"])
+        life.node_step(self, st)             # Erbe ohne Erben, Vermögensmeldung an den Master
 
         # 1. Geld abgleichen. Mit Arbeitsmarkt kommen Löhne einzeln vom Master (payroll) und die
         #    Steuer behält der Master ein; übrig bleibt nur Unerklärtes. Ohne Arbeitsmarkt (Demo-Firma)
@@ -191,6 +196,7 @@ class CityNode(NodeBase):
             quitters = e.quit_some() if st.labor_active else []
             if quitters:
                 self.send(m.T_QUIT, {"city": city.id, "ids": quitters})
+            life.node_day(self, st, e.life_day(self.sim_time))     # Lebenslauf: Alter, Tod, Familie, Umzug
             e.day_reset(labor_market=st.labor_active)
             st.last_status["_day"] = self.tick
         for text in e.notables(self.tick):

@@ -21,10 +21,11 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any
 
+from virtualcompany.city.life import LifeModel
 from virtualcompany.common.config import CityConfig, Config
 from virtualcompany.common.persona import Persona
 
@@ -114,12 +115,16 @@ class CityEngine:
         self.weights = {n: self.needs[n].weight for n in self.need_goods}
 
         self.citizens: list[Citizen] = [self._make_citizen(i) for i in range(city.citizens)]
+        self._index: dict[int, Citizen] = {c.id: c for c in self.citizens}
+        self.life = LifeModel(self, random.Random(f"{city.id}:{seed}:life"))      # Alter, Haushalte, Familie
+        self.life.bootstrap(config.start_time)
         ranks = sorted(self.citizens, key=lambda c: c.job_rank)
         self._by_rank = ranks
         self.initialized = False
-        self.income_ema = START_EMPLOYMENT * city.citizens * config.reference_wage / SHIFT_FACTOR
+        workers = sum(1 for c in self.citizens if self.life.is_worker(c.id))     # nur Erwachsene im Arbeitsalter
+        self.income_ema = START_EMPLOYMENT * workers * config.reference_wage / SHIFT_FACTOR
         self.jobs = 0
-        self._apply_jobs(round(START_EMPLOYMENT * city.citizens))
+        self._apply_jobs(round(START_EMPLOYMENT * workers))
         self.clock = 0                    # Zähler der Ticks dieser Engine
         self.consumed_today: dict[str, int] = {}
         self.bought_today: dict[str, int] = {}
@@ -293,17 +298,24 @@ class CityEngine:
         self.bought_today[good] = self.bought_today.get(good, 0) + qty
 
     def wallet_sum(self) -> int:
-        return sum(c.cash for c in self.citizens)
+        """Taschengeld aller Bürger plus Haushaltskonten (zusammen die Unterbuchhaltung des Haushaltskontos)."""
+        return sum(c.cash for c in self.citizens) + self.life.household_total()
 
     def scale_wallets(self, actual: int) -> None:
-        """Die Börsen passen nicht zum Konto: alle anteilig angleichen."""
-        total = self.wallet_sum()
-        if total <= 0:
+        """Die Börsen passen nicht zum Konto: alle anteilig angleichen (Haushaltskonten zuerst unverändert)."""
+        hh = self.life.household_total()
+        if actual < hh:                                  # selten: auch die Haushaltskonten kürzen
+            for h in self.life.households.values():
+                h.balance = int(h.balance * actual / hh) if hh else 0
+            hh = self.life.household_total()
+        pockets = sum(c.cash for c in self.citizens)
+        target = actual - hh
+        if pockets <= 0:
             for c in self.citizens:
-                c.cash = actual // max(1, len(self.citizens))
+                c.cash = target // max(1, len(self.citizens))
         else:
             for c in self.citizens:
-                c.cash = int(c.cash * actual / total)
+                c.cash = int(c.cash * target / pockets)
         self._fix_rounding(actual)
 
     def reconcile_goods(self, holdings: dict[str, int]) -> None:
@@ -322,10 +334,13 @@ class CityEngine:
 
     # --- Arbeit und Einkommen --------------------------------------------------
     def _apply_jobs(self, n: int) -> None:
-        n = max(0, min(len(self.citizens), n))
+        workers = [c for c in self._by_rank if self.life.is_worker(c.id)]      # Kinder und Rentner arbeiten nicht
+        n = max(0, min(len(workers), n))
         self.jobs = n
-        for i, c in enumerate(self._by_rank):
-            c.employed = i < n
+        for c in self._by_rank:
+            c.employed = False
+        for c in workers[:n]:
+            c.employed = True
 
     # --- Arbeitsmarkt (Master) -------------------------------------------------
     def set_employment(self, employed: dict[int, str], wages: dict[int, int]) -> None:
@@ -376,7 +391,7 @@ class CityEngine:
         return [c for c in self.citizens if c.employed]
 
     def unemployed(self) -> list[Citizen]:
-        return [c for c in self.citizens if not c.employed]
+        return [c for c in self.citizens if not c.employed and self.life.is_worker(c.id)]
 
     def distribute_wages(self, gross: int) -> tuple[int, int]:
         """Lohneingang auf die Beschäftigten verteilen. Gibt (Steuer, Netto) zurück."""
@@ -407,7 +422,7 @@ class CityEngine:
 
     def pay_benefits(self, treasury: int) -> int:
         """Arbeitslosengeld aus der Stadtkasse. Gibt die ausgezahlte Summe zurück."""
-        idle = self.unemployed()
+        idle = self.unemployed() + self.life.retirees()           # Rente wie Arbeitslosengeld
         if not idle:
             return 0
         each = int(self.config.reference_wage * self.config.unemployment_benefit / SHIFT_FACTOR)
@@ -434,6 +449,34 @@ class CityEngine:
         self._by_rank = sorted(self.citizens, key=lambda c: c.job_rank)
         self._apply_jobs(self.jobs)
 
+    def life_day(self, sim_time: datetime) -> list[int]:
+        """Einmal je Weltag: Lebenslauf (Alter, Tod, Familie, Umzug). Gibt Bürger zurück, die ihre Stelle verlieren."""
+        return self.life.daily(sim_time)
+
+    def release(self, c: Citizen) -> None:
+        """Bürger verliert seine Stelle (Rente, Tod, Umzug)."""
+        c.employed, c.employer, c.wage = False, "", 0
+
+    def add_citizen(self, cid: int, name: str, skill: float = 1.0, thrift: float = 1.0, appetite: float | None = None,
+                    cash: int = 0, needs: dict[str, float] | None = None) -> Citizen:
+        """Neuer Bürger (Geburt, Zuzug). Sein Geld kommt von außen und ist schon auf dem Haushaltskonto."""
+        r = self.rng
+        c = Citizen(id=cid, name=name, skill=skill, thrift=thrift,
+                    appetite=appetite if appetite is not None else round(r.uniform(0.8, 1.2), 2),
+                    job_rank=r.random(), cash=cash)
+        c.needs = dict(needs) if needs else {n: round(r.uniform(0, 20), 1) for n in self.needs}
+        self.citizens.append(c)
+        self._index[cid] = c
+        self._by_rank = sorted(self.citizens, key=lambda x: x.job_rank)
+        return c
+
+    def remove_citizen(self, cid: int) -> None:
+        c = self._index.pop(cid, None)
+        if c is not None:
+            self.citizens.remove(c)
+            self._by_rank = [x for x in self._by_rank if x.id != cid]
+            self._noted.pop(cid, None)
+
     def day_reset(self, labor_market: bool = False) -> None:
         if not labor_market:
             self.churn()
@@ -459,6 +502,7 @@ class CityEngine:
             "bought_today": dict(self.bought_today),
             "consumed_today": dict(self.consumed_today),
             "spent_today": self.spent_today,
+            "life": self.life.stats(),
         }
 
     def notables(self, tick: int) -> list[str]:
@@ -480,9 +524,36 @@ class CityEngine:
                 for c in worst]
 
 
+    # --- Zustand sichern und laden -------------------------------------------------
+    def to_state(self) -> dict[str, Any]:
+        """Alles, was die Stadt-Engine weiß, als JSON-fähiges Wörterbuch."""
+        return {"city": self.city.id, "clock": self.clock, "initialized": self.initialized, "jobs": self.jobs,
+                "income_ema": self.income_ema, "consumed_today": dict(self.consumed_today),
+                "bought_today": dict(self.bought_today), "spent_today": self.spent_today,
+                "citizens": [asdict(c) for c in self.citizens], "life": self.life.to_state(),
+                "rng": [(st := self.rng.getstate())[0], list(st[1]), st[2]]}
+
+    def from_state(self, s: dict[str, Any]) -> None:
+        self.clock, self.initialized, self.jobs = int(s["clock"]), bool(s["initialized"]), int(s["jobs"])
+        self.income_ema = float(s["income_ema"])
+        self.consumed_today, self.bought_today = dict(s["consumed_today"]), dict(s["bought_today"])
+        self.spent_today = int(s["spent_today"])
+        self.citizens = [Citizen(**d) for d in s["citizens"]]
+        self._index = {c.id: c for c in self.citizens}
+        self._by_rank = sorted(self.citizens, key=lambda c: c.job_rank)
+        self.life.from_state(s["life"])
+        v, internal, gauss = s["rng"]
+        self.rng.setstate((v, tuple(internal), gauss))
+
+    @classmethod
+    def restore(cls, city: CityConfig, config: Config, state: dict[str, Any]) -> "CityEngine":
+        e = cls(city, config)
+        e.from_state(state)
+        return e
+
     # --- Gespräche ---------------------------------------------------------------
     def by_id(self, cid: int) -> Citizen | None:
-        return self.citizens[cid - 1] if 1 <= cid <= len(self.citizens) else None
+        return self._index.get(cid)
 
     def firm_name(self, firm_id: str) -> str:
         return next((f.name for f in self.config.firms if f.id == firm_id), firm_id)

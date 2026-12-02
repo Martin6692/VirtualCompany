@@ -88,6 +88,60 @@ class EventType:
 
 
 @dataclass(frozen=True)
+class LifeConfig:
+    """Lebenslauf und Haushalte ([life] in welt.toml). Alle Raten sind Wahrscheinlichkeiten pro Jahr."""
+    enabled: bool = True
+    start_age_min: int = 0             # Altersspanne der Bürger beim Start
+    start_age_max: int = 85
+    start_couple_share: float = 0.6    # Anteil der Erwachsenen, die beim Start in einer Partnerschaft leben
+    school_age: int = 6                # ab hier Schule
+    work_age: int = 18                 # ab hier Arbeitsalter
+    retirement_age: int = 67           # ab hier Rente
+    leave_home_age: int = 20           # ab hier ziehen Kinder zu Hause aus
+    birth_chance_per_year: float = 0.14      # je Paar mit Frau im gebärfähigen Alter
+    birth_age_min: int = 18
+    birth_age_max: int = 42
+    max_children: int = 4
+    partner_chance_per_year: float = 0.18    # je Single im Partnersuche-Alter
+    separation_chance_per_year: float = 0.02
+    mortality_base: float = 0.0000855  # Sterblichkeit q(a) = base * exp(growth * a) pro Jahr (Alterssterblichkeit)
+    mortality_growth: float = 0.082
+    infant_mortality: float = 0.004    # im ersten Lebensjahr
+    illness_per_year: float = 0.3      # Krankheitsfälle je Person und Jahr (mit dem Alter häufiger)
+    illness_days: int = 12             # längste Krankheitsdauer in Tagen
+    illness_death_chance: float = 0.002  # Sterberisiko je Krankheit mit 40 (wächst mit dem Alter)
+    inheritance_tax: float = 0.0       # Anteil des Erbes, der an die Stadtkasse fällt
+    move_chance_per_year: float = 0.03       # je Haushalt: Umzug in eine andere Stadt
+    pool_share: float = 0.3            # Anteil des Taschengelds über der Reserve, den Erwachsene täglich ins Haushaltskonto legen
+    pocket_reserve: int = 10000        # Cent, die Erwachsene für sich behalten
+    topup_floor: int = 3000            # Cent: darunter füllt das Haushaltskonto das Taschengeld auf
+    leave_home_gift: float = 0.1       # Anteil des Haushaltskontos als Starthilfe beim Auszug
+
+
+def _parse_life(raw: dict) -> LifeConfig:
+    base = LifeConfig()
+    kw = {}
+    for k, default in base.__dict__.items():
+        if k in raw:
+            kw[k] = type(default)(raw[k])
+    unknown = set(raw) - set(base.__dict__)
+    if unknown:
+        raise ConfigError(f"life: unbekannte Schlüssel: {', '.join(sorted(unknown))}")
+    lc = LifeConfig(**kw)
+    if not (0 <= lc.start_age_min <= lc.start_age_max <= 120):
+        raise ConfigError("life: start_age_min <= start_age_max (0..120) nötig")
+    if not (0 < lc.school_age <= lc.work_age <= lc.retirement_age):
+        raise ConfigError("life: school_age <= work_age <= retirement_age nötig")
+    for k in ("start_couple_share", "birth_chance_per_year", "partner_chance_per_year",
+              "separation_chance_per_year", "infant_mortality", "illness_per_year",
+              "illness_death_chance", "inheritance_tax", "move_chance_per_year", "pool_share",
+              "leave_home_gift"):
+        if not 0 <= getattr(lc, k) <= 1:
+            raise ConfigError(f"life: {k} muss zwischen 0 und 1 liegen")
+    return lc
+
+
+@dataclass(frozen=True)
 class Config:
     name: str
     currency: str
@@ -113,6 +167,7 @@ class Config:
     workers_per_labor: int = 3         # Beschäftigte je Arbeitseinheit pro Tick (Schichtbetrieb: 8 von 24 Stunden)
     raw_text: str = ""                  # Originaltext der Konfiguration (der Master gibt ihn an Clients weiter)
     profit_tax: float = 0.3            # Anteil des Überschusses über dem Startkapital, der täglich an die Städte geht
+    life: LifeConfig = field(default_factory=LifeConfig)
 
 
 def _req(table: dict, key: str, ctx: str) -> Any:
@@ -280,4 +335,5 @@ def parse_config(raw: dict, source: Path | None = None) -> Config:
         unemployment_benefit=benefit,
         profit_tax=profit_tax,
         workers_per_labor=max(1, int(w.get("workers_per_labor", 3))),
+        life=_parse_life(dict(raw.get("life", {}))),
     )

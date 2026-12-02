@@ -495,6 +495,8 @@ class World:
                 raise PermissionError(f"Knoten {node.id} darf nicht für {city} sprechen")
             self.labor.quit(city, [int(i) for i in data.get("ids", [])])
             return None
+        if typ in (m.T_MOVE, m.T_WEALTH):
+            return self._handle_life(node, typ, data, tick)
         if typ == m.T_IDEA:
             acc = self._own(node, data["account"])
             res = self.ideas.review(acc, data, tick)
@@ -504,6 +506,33 @@ class World:
             return {"ok": res.accepted, "accepted": res.accepted, "reason": res.reason,
                     "cost": res.cost, "effect": res.effect}
         return {"ok": False, "error": f"unbekannter Nachrichtentyp: {typ}"}
+
+    def _handle_life(self, node: NodeInfo, typ: str, data: dict[str, Any], tick: int) -> dict[str, Any]:
+        """Lebenslauf: Umzug zwischen Städten (Bürger-Übergabe) und Vermögensmeldung der Haushalte."""
+        key = "from_city" if typ == m.T_MOVE else "city"
+        city = next((c for c in self.config.cities if c.id == str(data.get(key, ""))), None)
+        if city is None or self.owners.get(city.id) != node.id:
+            raise PermissionError(f"Knoten {node.id} darf nicht für diese Stadt sprechen")
+        if typ == m.T_WEALTH:
+            self.ledger.sub_replace(city.households_account, list(data.get("rows", [])),
+                                    int(data["parent_balance"]), tick)
+            return {"ok": True}
+        dest = next((c for c in self.config.cities if c.id == str(data.get("to_city", ""))), None)
+        dnode = self.nodes.get(dest.node) if dest else None
+        if dest is None or dest.id == city.id or dnode is None or not dnode.online(time.time()):
+            return {"ok": False, "error": "Zielstadt hat keinen laufenden Stadt-PC"}
+        amount = int(data.get("amount", 0))
+        if amount < 0:
+            raise ValueError("Betrag darf nicht negativ sein")
+        if amount > 0:
+            self.ledger.transfer(city.households_account, dest.households_account, amount,
+                                 kind="migration", memo=f"Umzug nach {dest.name}", tick=tick)
+        self.labor.quit(city.id, [int(p["id"]) for p in data.get("persons", [])])
+        self.broker.publish(m.ch_reply(dest.node), m.make_message(
+            m.T_MIGRANT, "master", {**data, "city": dest.id}, tick))
+        self.logs.add(node.id, f"{len(data.get('persons', []))} Bürger ziehen von {city.name} nach {dest.name}",
+                      tick=tick)
+        return {"ok": True}
 
     # --- Steuerung vom Dashboard -----------------------------------------------
     def control_node(self, node_id: str, command: str, agent: str | None = None) -> None:

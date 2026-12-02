@@ -22,6 +22,7 @@ from typing import Any
 
 from flask import Flask, abort, jsonify, render_template, request
 
+from virtualcompany.master.ledger import LedgerError
 from virtualcompany.master.world import World
 
 
@@ -83,6 +84,25 @@ def create_app(world: World) -> Flask:
         limit = request.args.get("limit", default=50, type=int)
         account = request.args.get("account") or None
         return jsonify(world.ledger.transactions(limit, account))
+
+    @app.get("/api/wealth")
+    def wealth():
+        """Zentralbank-Sicht: Vermögen aller Familien und Personen (optional ?city=<id>&top=<n>)."""
+        city = request.args.get("city") or None
+        parent = next((c.households_account for c in world.config.cities if c.id == city), None) if city else None
+        if city and parent is None:
+            return fail("unbekannte Stadt", 404)
+        return jsonify(world.ledger.wealth_overview(parent, request.args.get("top", default=10, type=int)))
+
+    @app.get("/api/wealth/<sub_id>")
+    def wealth_of(sub_id: str):
+        """Eine Familie (<stadt>:h<N>) oder Person (<stadt>:p<N>)."""
+        try:
+            if ":p" in sub_id:
+                return jsonify(world.ledger.person_wealth(sub_id))
+            return jsonify(world.ledger.family_wealth(sub_id))
+        except LedgerError:
+            return fail("unbekannt", 404)
 
     # --- Steuerung -------------------------------------------------------------
     @app.post("/api/world/<action>")
