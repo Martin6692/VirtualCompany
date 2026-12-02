@@ -28,6 +28,7 @@ from virtualcompany.common import messages as m
 from virtualcompany.common.config import Config
 from virtualcompany.master.broker import Broker
 from virtualcompany.master.events import EventManager
+from virtualcompany.master.history import History
 from virtualcompany.master.ideas import IdeaReviewer
 from virtualcompany.master.labor import CityPayroll, LaborMarket
 from virtualcompany.master.ledger import SYSTEM_BANK, SYSTEM_STATE, Ledger, LedgerError
@@ -81,6 +82,7 @@ class World:
         self.running = False
         self.ticks_per_second = config.ticks_per_second
         self.invariant_problems: list[str] = []
+        self.history = History()               # Verlauf für die Diagramme der Kiosk-Ansichten
 
         self.owners: dict[str, str] = {}       # Konto -> Knoten
         self.nodes: dict[str, NodeInfo] = {}
@@ -150,6 +152,7 @@ class World:
             result = self.market.clear(tick)
             payroll = self.labor.step(tick)
             ended = self.events.expire(tick)
+            self.history.record(self, tick, result.trades)
             self.ledger.set_meta("tick", str(tick))
             if tick % INVARIANT_EVERY == 0:
                 self.invariant_problems = self.ledger.check_invariants()
@@ -603,4 +606,10 @@ class World:
                 entity, node_id = self._city_view(c, now), c.node
             else:
                 raise KeyError(kind)
-        return {**base, "kind": kind, "entity": entity, "logs": self.logs.since(0, node=node_id, limit=30)}
+        extra: dict[str, Any] = {"history": self.history.series(entity_id),
+                                 "minutes_per_tick": self.config.minutes_per_tick,
+                                 "market": self.market.snapshot(with_history=False)}
+        if kind == "firm":
+            extra["products"] = self.history.products(self, entity_id)
+        return {**base, **extra, "kind": kind, "entity": entity,
+                "logs": self.logs.since(0, node=node_id, limit=30)}

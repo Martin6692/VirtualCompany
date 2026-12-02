@@ -3,92 +3,212 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
   <title>{{ name }} – Leitstelle</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="dashboard">
+  <a class="skip-link" href="#main">Zum Inhalt</a>
+  <div id="banner" class="banner" role="alert" hidden></div>
+
   <header class="topbar">
     <div class="brand">{{ name }} <span class="sub">Leitstelle</span></div>
     <div class="clock">
       <span id="simtime" class="simtime">–</span>
       <span id="tick" class="muted">Tick –</span>
     </div>
-    <div class="controls">
-      <span id="status" class="badge">–</span>
-      <button data-action="start" title="Welt starten">▶ Start</button>
-      <button data-action="pause" title="Welt anhalten">⏸ Pause</button>
-      <button data-action="step" title="Einen Tick weiter (nur pausiert)">⏭ 1 Tick</button>
-      <label class="speed">Tempo
-        <input id="speed" type="range" min="0.25" max="20" step="0.25" value="1">
-        <span id="speed-label">1</span>&nbsp;Ticks/s
-      </label>
+    <span id="phase" class="badge">–</span>
+    <div class="top-actions">
+      <button type="button" id="warn-btn" class="warn-count btn ghost" title="Zu den Warnungen">
+        Warnungen <span class="n zero" id="warn-n">0</span></button>
+      <button type="button" class="btn good" data-act="start" id="btn-start">▶ Start</button>
+      <button type="button" class="btn" data-act="pause" id="btn-pause">⏸ Pause</button>
+      <button type="button" class="btn danger" data-act="stop" id="btn-stop">■ Beenden</button>
     </div>
   </header>
 
-  <main class="grid">
-    <section class="card">
-      <h2>Firmen</h2>
-      <div id="firms" class="entities"></div>
-    </section>
+  <nav class="tabs" role="tablist" aria-label="Bereiche der Leitstelle" id="tabs">
+    <button class="tab" role="tab" id="tab-uebersicht" aria-controls="panel-uebersicht" data-tab="uebersicht">Übersicht</button>
+    <button class="tab" role="tab" id="tab-rechner" aria-controls="panel-rechner" data-tab="rechner">Rechner <span class="n" id="n-rechner" hidden></span></button>
+    <button class="tab" role="tab" id="tab-firmen" aria-controls="panel-firmen" data-tab="firmen">Firmen und Städte</button>
+    <button class="tab" role="tab" id="tab-markt" aria-controls="panel-markt" data-tab="markt">Markt</button>
+    <button class="tab" role="tab" id="tab-arbeit" aria-controls="panel-arbeit" data-tab="arbeit">Arbeitsmarkt</button>
+    <button class="tab" role="tab" id="tab-ereignisse" aria-controls="panel-ereignisse" data-tab="ereignisse">Ereignisse</button>
+    <button class="tab" role="tab" id="tab-spielstaende" aria-controls="panel-spielstaende" data-tab="spielstaende">Spielstände</button>
+    <button class="tab" role="tab" id="tab-warnungen" aria-controls="panel-warnungen" data-tab="warnungen">Warnungen <span class="n" id="n-warnungen" hidden></span></button>
+    <button class="tab" role="tab" id="tab-logs" aria-controls="panel-logs" data-tab="logs">Logs</button>
+  </nav>
 
-    <section class="card">
-      <h2>Städte</h2>
-      <div id="cities" class="entities"></div>
-    </section>
+  <main id="main">
+    <!-- Übersicht -->
+    <div class="panel" role="tabpanel" id="panel-uebersicht" aria-labelledby="tab-uebersicht" tabindex="-1" hidden>
+      <div class="kpis" id="ov-kpis"></div>
+      <div class="grid">
+        <section class="card" aria-labelledby="h-ctl">
+          <h2 id="h-ctl">Steuerung</h2>
+          <div class="row">
+            <button type="button" class="btn good" data-act="start" data-fk="ov-start">▶ Start</button>
+            <button type="button" class="btn" data-act="pause" data-fk="ov-pause">⏸ Pause</button>
+            <button type="button" class="btn" data-act="step" title="Einen Tick weiter (nur pausiert)">⏭ 1 Tick</button>
+            <button type="button" class="btn danger" data-act="stop">■ Beenden</button>
+          </div>
+          <div style="margin-top:1rem">
+            <label for="speed">Tempo: <b><span id="speed-label">1</span> Ticks pro Sekunde</b></label>
+            <input id="speed" type="range" min="0.25" max="20" step="0.25" value="1" style="width:100%">
+            <div class="row" style="margin-top:.5rem" id="speed-presets">
+              <button type="button" class="btn sm" data-speed="0.5">0,5</button>
+              <button type="button" class="btn sm" data-speed="1">1</button>
+              <button type="button" class="btn sm" data-speed="2">2</button>
+              <button type="button" class="btn sm" data-speed="5">5</button>
+              <button type="button" class="btn sm" data-speed="10">10</button>
+            </div>
+            <p class="muted small" id="speed-hint"></p>
+          </div>
+        </section>
+        <section class="card" aria-labelledby="h-money">
+          <h2 id="h-money">Geldkreislauf</h2>
+          <div id="money"></div>
+        </section>
+        <section class="card" aria-labelledby="h-ov-save">
+          <h2 id="h-ov-save">Sicherung</h2>
+          <div id="ov-checkpoint"></div>
+        </section>
+        <section class="card" aria-labelledby="h-ov-warn">
+          <h2 id="h-ov-warn">Neueste Warnungen</h2>
+          <div id="ov-warnings"></div>
+        </section>
+        <section class="card" aria-labelledby="h-nodes">
+          <h2 id="h-nodes">Knoten</h2>
+          <ul id="nodes" class="list"></ul>
+        </section>
+      </div>
+    </div>
 
-    <section class="card">
-      <h2>Geld</h2>
-      <div id="money"></div>
-    </section>
+    <!-- Rechner -->
+    <div class="panel" role="tabpanel" id="panel-rechner" aria-labelledby="tab-rechner" tabindex="-1" hidden>
+      <section class="card" aria-labelledby="h-queue">
+        <h2 id="h-queue">Warteschlange: neue Rechner</h2>
+        <div id="queue"></div>
+      </section>
+      <section class="card" aria-labelledby="h-machines">
+        <h2 id="h-machines">Zugeteilte Rechner</h2>
+        <div class="table-wrap" id="machines"></div>
+        <p class="muted small">Neue Rechner melden sich mit <code>python -m virtualcompany.client</code> und erscheinen hier als wartend, bis sie freigegeben werden.</p>
+      </section>
+    </div>
 
-    <section class="card wide">
-      <h2>Markt</h2>
-      <table class="market">
-        <thead>
-          <tr><th>Gut</th><th class="num">Preis</th><th class="num">Gebot</th><th class="num">Angebot</th>
-              <th class="num">Umsatz</th><th class="num">Nachfrage</th><th>Verlauf</th></tr>
-        </thead>
-        <tbody id="market"></tbody>
-      </table>
-    </section>
+    <!-- Firmen und Städte -->
+    <div class="panel" role="tabpanel" id="panel-firmen" aria-labelledby="tab-firmen" tabindex="-1" hidden>
+      <section aria-labelledby="h-firms">
+        <h2 id="h-firms">Firmen <span class="muted small grow">Klick öffnet die Kiosk-Ansicht</span></h2>
+        <div class="grid" id="firms"></div>
+      </section>
+      <section aria-labelledby="h-cities">
+        <h2 id="h-cities">Städte</h2>
+        <div class="grid" id="cities"></div>
+      </section>
+      <section class="card" aria-labelledby="h-ideas">
+        <h2 id="h-ideas">Ideen der Chefs</h2>
+        <ul id="ideas" class="list"></ul>
+      </section>
+    </div>
 
-    <section class="card">
-      <h2>Ereignisse</h2>
-      <form id="event-form" class="row">
-        <select id="event-kind" aria-label="Ereignistyp"></select>
-        <button type="submit">Auslösen</button>
-      </form>
-      <p id="event-desc" class="muted small"></p>
-      <h3>Aktiv</h3>
-      <ul id="events-active" class="list"></ul>
-      <h3>Zuletzt</h3>
-      <ul id="events-recent" class="list muted"></ul>
-    </section>
+    <!-- Markt -->
+    <div class="panel" role="tabpanel" id="panel-markt" aria-labelledby="tab-markt" tabindex="-1" hidden>
+      <section class="card" aria-labelledby="h-market">
+        <h2 id="h-market">Preise und Gebote <span class="muted small grow">Zeile wählen für den Verlauf</span></h2>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Gut</th><th class="num">Preis</th><th class="num">Richtwert</th><th class="num">Gebot</th><th class="num">Angebot</th>
+              <th class="num">Umsatz</th><th class="num">Nachfrage</th><th>Verlauf</th></tr></thead>
+            <tbody id="market"></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="card" aria-labelledby="h-good">
+        <h2 id="h-good"><span id="good-title">Verlauf</span></h2>
+        <div id="good-chart" class="chart"></div>
+        <h3>Umsatz je Tick</h3>
+        <div id="good-vol" class="chart"></div>
+      </section>
+    </div>
 
-    <section class="card">
-      <h2>Knoten</h2>
-      <ul id="nodes" class="list"></ul>
-    </section>
+    <!-- Arbeitsmarkt -->
+    <div class="panel" role="tabpanel" id="panel-arbeit" aria-labelledby="tab-arbeit" tabindex="-1" hidden>
+      <div class="kpis" id="labor-kpis"></div>
+      <section class="card" aria-labelledby="h-labor">
+        <h2 id="h-labor">Firmen als Arbeitgeber</h2>
+        <div class="table-wrap" id="labor-table"></div>
+      </section>
+    </div>
 
-    <section class="card wide">
-      <h2>Rechner und Arbeitsmarkt</h2>
-      <p id="labor" class="muted small"></p>
-      <table class="table" id="machines-table"><thead><tr><th>Rechner</th><th>Hardware</th><th>Rolle</th><th></th></tr></thead>
-        <tbody id="machines"></tbody></table>
-      <p class="muted small">Neue Rechner melden sich mit <code>python -m virtualcompany.client</code> und bekommen automatisch den nächsten freien Platz.</p>
-    </section>
+    <!-- Ereignisse -->
+    <div class="panel" role="tabpanel" id="panel-ereignisse" aria-labelledby="tab-ereignisse" tabindex="-1" hidden>
+      <div class="grid">
+        <section class="card" aria-labelledby="h-ev-new">
+          <h2 id="h-ev-new">Ereignis auslösen</h2>
+          <form id="event-form" class="stack" style="gap:.7rem">
+            <label class="field">Art
+              <select id="event-kind"></select></label>
+            <p id="event-desc" class="muted small"></p>
+            <label class="field">Dauer in Ticks (leer = Standard)
+              <input id="event-duration" type="number" min="1" inputmode="numeric"></label>
+            <button type="submit" class="btn primary">Auslösen</button>
+          </form>
+        </section>
+        <section class="card" aria-labelledby="h-ev-act">
+          <h2 id="h-ev-act">Aktiv</h2>
+          <ul id="events-active" class="list"></ul>
+        </section>
+      </div>
+      <section class="card" aria-labelledby="h-ev-hist">
+        <h2 id="h-ev-hist">Verlauf</h2>
+        <ul id="events-recent" class="list"></ul>
+      </section>
+    </div>
 
-    <section class="card">
-      <h2>Ideen der Chefs</h2>
-      <ul id="ideas" class="list"></ul>
-    </section>
+    <!-- Spielstände -->
+    <div class="panel" role="tabpanel" id="panel-spielstaende" aria-labelledby="tab-spielstaende" tabindex="-1" hidden>
+      <div class="grid">
+        <section class="card" aria-labelledby="h-cp">
+          <h2 id="h-cp">Stichtag und Sicherung</h2>
+          <div id="checkpoint"></div>
+        </section>
+        <section class="card" aria-labelledby="h-save-new">
+          <h2 id="h-save-new">Spielstand speichern</h2>
+          <form id="save-form" class="row">
+            <input id="save-name" class="grow" maxlength="60" placeholder="Name, z. B. Vor der Krise" aria-label="Name des Spielstands" required>
+            <button type="submit" class="btn primary">Speichern</button>
+          </form>
+        </section>
+      </div>
+      <section class="card" aria-labelledby="h-saves">
+        <h2 id="h-saves">Spielstände</h2>
+        <div class="table-wrap" id="saves"></div>
+      </section>
+    </div>
 
-    <section class="card full">
-      <h2>Logs
-        <select id="log-filter" aria-label="Logs filtern"><option value="">alle Knoten</option></select>
-      </h2>
-      <ol id="logs" class="logs"></ol>
-    </section>
+    <!-- Warnungen -->
+    <div class="panel" role="tabpanel" id="panel-warnungen" aria-labelledby="tab-warnungen" tabindex="-1" hidden>
+      <section class="card" aria-labelledby="h-warn">
+        <h2 id="h-warn">Warnungen <button type="button" class="btn sm grow" id="warn-clear">Alle wegklicken</button></h2>
+        <div id="warnings"></div>
+      </section>
+    </div>
+
+    <!-- Logs -->
+    <div class="panel" role="tabpanel" id="panel-logs" aria-labelledby="tab-logs" tabindex="-1" hidden>
+      <section class="card" aria-labelledby="h-logs">
+        <h2 id="h-logs">Logs</h2>
+        <div class="row" style="margin-bottom:.7rem">
+          <label class="field">Knoten <select id="log-node"><option value="">alle</option></select></label>
+          <label class="field">Stufe
+            <select id="log-level"><option value="">alle</option><option value="warning">ab Warnung</option><option value="error">nur Fehler</option></select></label>
+          <label class="field grow">Suche <input id="log-search" type="search" placeholder="Text im Log"></label>
+        </div>
+        <ol id="logs" class="logs" style="max-height:60vh" tabindex="0" aria-label="Log-Einträge"></ol>
+      </section>
+    </div>
   </main>
 
   <script src="{{ url_for('static', filename='common.js') }}"></script>

@@ -1,79 +1,113 @@
 <!doctype html>
-<html lang="de">
+<html lang="de" class="kiosk-root">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
   <title>{{ name }}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="kiosk" data-kind="{{ kind }}" data-id="{{ entity_id }}">
+  <a class="skip-link" href="#main">Zum Inhalt</a>
+  <div id="banner" class="banner" role="alert" hidden></div>
+
   <header class="kiosk-head">
     <div>
-      <div class="kiosk-kind" id="kind-label">{{ 'Firma' if kind == 'firm' else 'Stadt' }}</div>
+      <div class="kiosk-kind"><span id="kind-label">{{ 'Firma' if kind == 'firm' else 'Stadt' }}</span>
+        <span id="node-badge" class="badge">–</span></div>
       <h1 id="title">–</h1>
     </div>
     <div class="kiosk-clock">
       <div id="simtime" class="simtime">–</div>
       <div id="state" class="muted">–</div>
     </div>
+    <button id="fullscreen" type="button" class="btn ghost" title="Vollbild ein/aus (Taste F)">Vollbild</button>
   </header>
 
-  <main class="kiosk-grid">
-    <section class="card big-number">
-      <h2 id="money-label">Kontostand</h2>
-      <div id="balance" class="number">–</div>
-      <div id="balance-sub" class="muted"></div>
+  <main id="main" class="kiosk-main">
+    <section class="kpis" id="kpis" aria-label="Kennzahlen">
+      <div class="kpi" id="k1"><div class="label"></div><div class="value">–</div><div class="sub"></div><div class="spark-box"></div></div>
+      <div class="kpi" id="k2"><div class="label"></div><div class="value">–</div><div class="sub"></div><div class="spark-box"></div></div>
+      <div class="kpi" id="k3"><div class="label"></div><div class="value">–</div><div class="sub"></div><div class="spark-box"></div></div>
+      <div class="kpi" id="k4"><div class="label"></div><div class="value">–</div><div class="sub"></div><div class="spark-box"></div></div>
+      <div class="kpi" id="k5"><div class="label"></div><div class="value">–</div><div class="sub"></div><div class="spark-box"></div></div>
     </section>
 
-    <section class="card">
-      <h2>Lager</h2>
-      <div id="holdings" class="bars"></div>
-    </section>
+    <div class="kgrid">
+      <section class="card s6" aria-labelledby="h-balance">
+        <h2 id="h-balance">Kontostand im Verlauf</h2>
+        <div id="chart-balance" class="chart"></div>
+      </section>
 
-    <section class="card">
-      <h2 id="people-label">Mitarbeiter</h2>
-      <ul id="people" class="list icons"></ul>
-    </section>
+      <section class="card s6" id="card-prices" aria-labelledby="h-prices">
+        <h2 id="h-prices">Preise je Produkt</h2>
+        <div id="chart-prices" class="small-multiples"></div>
+        <p class="muted small prices-note">Durchgezogen: Marktpreis. Gepunktet: Richtwert aus der Materialliste.</p>
+      </section>
 
-    <section class="card" id="insight-card" hidden>
-      <h2 id="insight-label">Kennzahlen</h2>
-      <div id="insight" class="bars"></div>
-    </section>
+      <section class="card s6" id="card-sales" aria-labelledby="h-sales">
+        <h2 id="h-sales">Absatz je Tick</h2>
+        <div id="chart-sales" class="chart"></div>
+        <div id="legend-sales" class="legend"></div>
+      </section>
 
-    <section class="card">
-      <h2>Aktuelle Aufgaben</h2>
-      <ul id="tasks" class="list"></ul>
-    </section>
+      <section class="card s6" aria-labelledby="h-stock">
+        <h2 id="h-stock">Lager</h2>
+        <div id="holdings"></div>
+      </section>
 
-    <section class="card">
-      <h2>Ereignisse</h2>
-      <ul id="events" class="list"></ul>
-    </section>
-
-    <section class="card wide" id="people-card" hidden>
-      <h2>Personen – was tun sie gerade? Fragen Sie nach.</h2>
-      <div class="people-grid">
-        <ul id="persons" class="persons"></ul>
-        <div id="chat" class="chat" hidden>
-          <div class="chat-head"><strong id="chat-name"></strong> <span id="chat-role" class="muted"></span>
-            <div id="chat-activity" class="muted"></div></div>
-          <div id="chat-log" class="chat-log"></div>
-          <form id="chat-form" class="chat-form" autocomplete="off">
-            <input id="chat-input" type="text" maxlength="500" placeholder="Frage an diese Person …">
-            <button type="submit">Fragen</button>
-          </form>
+      <section class="card s7" id="card-market" aria-labelledby="h-market">
+        <h2 id="h-market">Markt: meine Produkte</h2>
+        <div class="table-wrap">
+          <table class="table stack-sm" id="market-table">
+            <thead><tr><th>Produkt</th><th class="num">Preis</th><th class="num">Gebot</th><th class="num">Angebot</th>
+              <th class="num">Umsatz</th><th class="num">Mein Verkaufspreis</th></tr></thead>
+            <tbody id="market"></tbody>
+          </table>
         </div>
-      </div>
-      <form id="citizen-form" class="chat-form" hidden>
-        <input id="citizen-no" type="number" min="1" placeholder="Bürger-Nr." style="width:8rem">
-        <button type="submit">Bürger suchen</button>
-      </form>
-    </section>
+      </section>
 
-    <section class="card wide">
-      <h2>Was passiert</h2>
-      <ol id="logs" class="logs"></ol>
-    </section>
+      <section class="card s5" id="card-insight" aria-labelledby="h-insight">
+        <h2 id="h-insight">Geschäftslage</h2>
+        <div id="insight"></div>
+      </section>
+
+      <section class="card" id="people-card" hidden aria-labelledby="h-people">
+        <h2 id="h-people">Personen: was tun sie gerade? Fragen Sie nach.</h2>
+        <div class="people-grid">
+          <div>
+            <ul id="persons" class="persons"></ul>
+            <form id="citizen-form" class="chat-form" hidden>
+              <input id="citizen-no" type="number" min="1" placeholder="Bürger-Nr." aria-label="Bürgernummer" style="width:8rem">
+              <button type="submit">Bürger suchen</button>
+            </form>
+          </div>
+          <div id="chat" class="chat" hidden>
+            <div class="chat-head"><strong id="chat-name"></strong> <span id="chat-role" class="muted"></span>
+              <span id="chat-activity" class="muted"></span></div>
+            <div id="chat-log" class="chat-log" role="log" aria-live="polite" tabindex="0" aria-label="Gespräch"></div>
+            <form id="chat-form" class="chat-form" autocomplete="off">
+              <input id="chat-input" type="text" maxlength="500" placeholder="Frage an diese Person …" aria-label="Frage an diese Person">
+              <button type="submit" class="btn primary">Fragen</button>
+            </form>
+          </div>
+          <p id="chat-hint" class="muted">Wählen Sie links eine Person aus, um mit ihr zu sprechen.</p>
+        </div>
+      </section>
+
+      <section class="card s4" aria-labelledby="h-events">
+        <h2 id="h-events">Ereignisse</h2>
+        <ul id="events" class="list"></ul>
+      </section>
+
+      <section class="card s8" aria-labelledby="h-logs">
+        <h2 id="h-logs">Was passiert</h2>
+        <h3 style="margin-top:0">Aktuelle Aufgaben</h3>
+        <ul id="tasks" class="list"></ul>
+        <h3>Protokoll</h3>
+        <ol id="logs" class="logs"></ol>
+      </section>
+    </div>
   </main>
 
   <script src="{{ url_for('static', filename='common.js') }}"></script>
