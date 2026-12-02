@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from virtualcompany.city.memory import Memory
+from virtualcompany.common.thinkrunner import Job
 
 if TYPE_CHECKING:  # nur für Typen, vermeidet Importschleife
     from virtualcompany.city.engine import Citizen, CityEngine
@@ -152,6 +153,9 @@ DECISIONS: dict[str, tuple[str, float, tuple[str, str], float]] = {
     "found_firm": ("Soll ich eine eigene Firma gründen?", 0.7, ("nein", "gruenden"), 0.8),
     "trust": ("Soll ich dem glauben und vertrauen?", 0.5, ("misstrauen", "vertrauen"), 0.3),
 }
+# Art der Entscheidung -> Art im Denk-Planer (common/thinkbudget.py)
+PLANNER_KINDS = {"job_change": "jobwechsel", "move": "umzug", "loan": "kredit", "child": "kind",
+                 "found_firm": "firmengruendung", "trust": "vertrauen"}
 COOLDOWN_DAYS = {"job_change": 14, "move": 30, "loan": 10, "child": 60, "found_firm": 40, "trust": 0}
 
 
@@ -380,6 +384,8 @@ class CityMind:
         self.outcomes: list[Outcome] = []
         self.llm: Chatter | None = None          # vom Knoten gesetzt, sonst nur Regeln
         self.think_per_hour = 0.0                # Denkbudget: Entscheidungen pro Weltstunde über das Modell
+        self.thinker: Any = None                 # Denk-Läufer des Knotens (common/thinkrunner.py): Modell im Hintergrund
+        self._queued: set[int] = set()           # Anfragen, die schon beim Denk-Läufer liegen
         self._think_credit = 0.0
         self._next_id = 1
         self.day = -1
@@ -449,7 +455,9 @@ class CityMind:
                 "freude": c.mood(self.engine.weights) * (0.6 + 0.4 * m.traits["extraversion"]),
                 "einsamkeit": min(80.0, 10 + 6 * days_alone) * (0.6 + 0.8 * m.traits["extraversion"])}, dt)
         self._think_credit = min(10.0, self._think_credit + self.think_per_hour * dt)
-        if self.pending:
+        if self.thinker is not None:
+            self.queue_pending()
+        elif self.pending:
             budget = int(self._think_credit) if self.llm is not None else 0
             self._think_credit -= self.think(self.llm, budget)
 
@@ -471,7 +479,10 @@ class CityMind:
                 if other.id != c.id:
                     self._encounter(m, c, other, rng, now)
             self._maybe_request(m, c, sit, rng, now)
-        self.think(self.llm, int(self._think_credit) if self.llm is not None else 0)
+        if self.thinker is not None:
+            self.queue_pending()
+        else:
+            self.think(self.llm, int(self._think_credit) if self.llm is not None else 0)
 
     def _observe_life(self, m: Mind, c: "Citizen", sit: dict[str, Any], now: float) -> None:
         emp = c.employer if c.employed else ""
@@ -589,6 +600,31 @@ class CityMind:
             self.resolve(req, choice or req.fallback, source)
         return used
 
+    def queue_pending(self) -> int:
+        """Neue Anfragen beim Denk-Läufer des Knotens einreihen (Modell im Hintergrund, sonst Regel)."""
+        n = 0
+        for req in sorted(self.pending, key=lambda r: -(r.urgency + r.score)):
+            if req.id in self._queued:
+                continue
+            self._queued.add(req.id)
+            self.thinker.submit(PLANNER_KINDS.get(req.kind, req.kind), f"b.{self.engine.city.id}.{req.citizen}",
+                                self._job(req))
+            n += 1
+        return n
+
+    def _job(self, req: DecisionRequest) -> Job:
+        def run() -> str | None:
+            llm = self.llm
+            return None if llm is None else req.parse(llm.chat(req.llm_prompt(), json_mode=False))
+
+        def apply(value: Any, source: str) -> None:
+            self._queued.discard(req.id)
+            if not any(r is req for r in self.pending):          # inzwischen anders entschieden / Stand neu geladen
+                return
+            choice = value if source == "modell" and value in req.options else req.fallback
+            self.resolve(req, choice, "modell" if source == "modell" and value in req.options else "regeln")
+        return Job(run, lambda: req.fallback, apply)
+
     def resolve(self, req: DecisionRequest, choice: str, source: str = "regeln") -> Outcome | None:
         """Entscheidung festschreiben: merken, Ziele anpassen, Outcome bereitstellen."""
         if req in self.pending:
@@ -690,4 +726,5 @@ class CityMind:
                       if self.engine.by_id(int(cid)) is not None}
         self.pending = [DecisionRequest.from_state(r) for r in s.get("pending", [])
                         if self.engine.by_id(int(r["citizen"])) is not None]
+        self._queued = set()
         return self

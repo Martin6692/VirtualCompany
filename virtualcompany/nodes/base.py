@@ -20,6 +20,7 @@ from typing import Any, Callable
 from virtualcompany.common import messages as m
 from virtualcompany.common.config import Config
 from virtualcompany.common.persona import Chatter, Persona, answer
+from virtualcompany.common.thinkrunner import Thinker
 from virtualcompany.master.broker import Broker
 
 log = logging.getLogger(__name__)
@@ -36,8 +37,15 @@ def eur(cents: int) -> str:
 class NodeBase:
     role = "?"
 
-    def __init__(self, broker: Broker, node_id: str, config: Config, llm: Chatter | None = None):
+    def __init__(self, broker: Broker, node_id: str, config: Config, llm: Chatter | None = None,
+                 bench: dict[str, Any] | None = None, background_thinking: bool = True):
         self.llm = llm
+        # Denk-Planer (common/thinkbudget.py, docs/07): Modellaufrufe im Hintergrund-Thread, nie im Tick.
+        # Budget aus config.think_budget_per_hour oder der Messung dieses PCs (bench: tokens_per_s).
+        self.thinker = Thinker(llm_available=llm is not None, background=background_thinking,
+                               tokens_per_s=(bench or {}).get("tokens_per_s"),
+                               minutes_per_world_hour=config.minutes_per_world_hour,
+                               fixed_budget=config.think_budget_per_hour)
         self.answer_async = True          # Antworten im Hintergrund (Tests schalten das ab)
         self._answers: ThreadPoolExecutor | None = None
         self._history: dict[str, deque[tuple[str, str]]] = defaultdict(lambda: deque(maxlen=6))
@@ -95,7 +103,11 @@ class NodeBase:
             self.prices = {g: v["last_price"] for g, v in self.market.items()}
             self.demand = d.get("demand_factors", {})
             self.events = d.get("events", [])
+            self.thinker.set_speed(d.get("minutes_per_world_hour", self.thinker.minutes_per_world_hour))
+            self.thinker.begin_hour(self.tick * max(1, self.config.minutes_per_tick) // 60)
             self.on_tick(d)
+            if not self.paused:
+                self.think_step()
 
     def _dispatch_control(self, _ch: str, msg: dict[str, Any]) -> None:
         with self.lock:
@@ -148,6 +160,14 @@ class NodeBase:
                 self.on_checkpoint(data)
             elif typ == m.T_RESTORE:
                 self.on_restore(data)
+
+    def think_step(self) -> None:
+        """Denk-Planer bedienen: fertige Modellantworten und Regel-Rückfälle übernehmen."""
+        try:
+            self.thinker.step()
+            self.on_thought()
+        except Exception:
+            log.exception("Denk-Planer fehlgeschlagen")
 
     # --- Stichtag: Stand zum Master und vom Master ----------------------------
     def to_state(self) -> dict[str, Any]:
@@ -217,6 +237,7 @@ class NodeBase:
     def on_founded(self, data: dict[str, Any]) -> None: ...
     def on_insolvent(self, data: dict[str, Any]) -> None: ...
     def on_tick(self, data: dict[str, Any]) -> None: ...
+    def on_thought(self) -> None: ...
     def on_accounts(self, accounts: dict[str, dict[str, Any]]) -> None: ...
     def on_fill(self, fill: dict[str, Any]) -> None: ...
     def on_order_closed(self, order: dict[str, Any], reason: str) -> None: ...
@@ -226,4 +247,5 @@ class NodeBase:
     def on_migrants(self, data: dict[str, Any]) -> None: ...
     def on_reset(self) -> None: ...
     def on_agent_control(self, agent: str, command: str | None) -> None: ...
-    def stop(self) -> None: ...
+    def stop(self) -> None:
+        self.thinker.stop()

@@ -26,6 +26,7 @@ P_DAILY = 3        # Alltag: nie LLM, nur Regeln
 
 BIG_KINDS = frozenset({"jobwechsel", "umzug", "kredit", "kind", "firmengruendung", "vertrauen"})
 KIND_PRIORITY: dict[str, int] = {"chat_mensch": P_CHAT_HUMAN, **{k: P_BIG for k in BIG_KINDS},
+                                 "rueckblick": P_BIG,      # Chef einer Firma: Ideen, Ziele, Preisgefühl
                                  "gespraech": P_NORMAL, "gerucht": P_NORMAL}
 # Wie viele Weltstunden eine Aufgabe höchstens warten darf, bevor die Regel einspringt
 DEFAULT_MAX_WAIT = {P_CHAT_HUMAN: 1, P_BIG: 24, P_NORMAL: 3}

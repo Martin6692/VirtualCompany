@@ -11,13 +11,13 @@ Jede Kontenmeldung des Masters ist ein Arbeitszyklus:
 from __future__ import annotations
 
 import logging
-import threading
 from collections import deque
 from typing import Any
 
 from virtualcompany.common import messages as m
 from virtualcompany.common.config import Config, FirmConfig
 from virtualcompany.common.persona import Persona
+from virtualcompany.common.thinkrunner import Job
 from virtualcompany.firm.agents import Worker, make_workers
 from virtualcompany.firm.memory import FirmMemory
 from virtualcompany.firm.planner import Planner, SalesTracker
@@ -39,11 +39,13 @@ class FirmNode(NodeBase):
 
     def __init__(self, broker: Broker, firm: FirmConfig, config: Config, strategist=None,
                  memory: FirmMemory | None = None, async_reviews: bool = True, llm=None,
-                 state: dict[str, Any] | None = None):
-        super().__init__(broker, firm.node, config, llm=llm)
+                 state: dict[str, Any] | None = None, bench: dict[str, Any] | None = None):
+        super().__init__(broker, firm.node, config, llm=llm, bench=bench)
         self.firm = firm
         self.planner = Planner(config)
         self.strategist = strategist or RuleStrategist(config)
+        # Der Chef denkt über den Denk-Planer (Budget, Hintergrund-Thread), wenn er ein Modell hat
+        self.thinker.enable_llm(llm is not None or self.strategist.name != "regeln")
         self.memory = memory or FirmMemory(None)
         self.async_reviews = async_reviews
         self.workers: list[Worker] = make_workers(firm.workers)
@@ -68,7 +70,7 @@ class FirmNode(NodeBase):
         self.last_review: Review | None = None
         self._next_review = REVIEW_EVERY
         self._review_result: Review | None = None
-        self._review_thread: threading.Thread | None = None
+        self._review_pending = False             # ein Rückblick liegt beim Denk-Planer
         self.last_plan_notes: list[str] = []
         self.loans: dict[int, int] = {}          # Kredit-Nr. -> Restschuld (Cent), aus den Meldungen der Zentralbank
         self._next_credit = 0
@@ -129,6 +131,7 @@ class FirmNode(NodeBase):
         return ["chef"] + [w.label for w in self.workers]
 
     def stop(self) -> None:
+        super().stop()
         self.memory.save()
 
     # --- Gespräche ---------------------------------------------------------------
@@ -490,23 +493,22 @@ class FirmNode(NodeBase):
             lessons=self.memory.recent("lessons"), events=[e["title"] for e in self.events])
 
     def _start_review(self, ctx: FirmContext) -> None:
-        if self._review_thread is not None and self._review_thread.is_alive():
+        """Rückblick des Chefs. Mit Modell über den Denk-Planer (Hintergrund-Thread, Budget; ohne Budget oder bei
+        Fehler gilt die Regel-Strategie), ohne Modell oder mit async_reviews=False sofort."""
+        if self._review_pending:
             return
         if self.async_reviews and self.strategist.name != "regeln":
-            self._review_thread = threading.Thread(target=self._review_worker, args=(ctx,), daemon=True,
-                                                   name=f"chef-{self.firm.id}")
-            self._review_thread.start()
+            fallback = getattr(self.strategist, "fallback", None) or RuleStrategist(self.config)
+            self._review_pending = True
+            self.thinker.submit("rueckblick", self.firm.id, Job(
+                run=lambda: self.strategist.review(ctx), fallback=lambda: fallback.review(ctx),
+                apply=self._on_review))
         else:
             self._review_result = self.strategist.review(ctx)
 
-    def _review_worker(self, ctx: FirmContext) -> None:
-        try:
-            result = self.strategist.review(ctx)
-        except Exception:
-            log.exception("Rückblick des Chefs fehlgeschlagen")
-            return
-        with self.lock:
-            self._review_result = result
+    def _on_review(self, review: Review, _source: str) -> None:
+        self._review_pending = False
+        self._review_result = review
 
     def _apply_review(self) -> None:
         review, self._review_result = self._review_result, None

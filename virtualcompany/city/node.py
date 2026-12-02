@@ -18,6 +18,7 @@ from typing import Any
 
 from virtualcompany.city import life
 from virtualcompany.city.engine import Batch, CityEngine
+from virtualcompany.city.outcomes import apply_outcomes
 from virtualcompany.city.social import SocialEngine
 from virtualcompany.common import messages as m
 from virtualcompany.common.config import CityConfig, Config
@@ -41,19 +42,21 @@ class CityState:
         self.labor_active = False      # der Master führt Arbeitsverträge für diese Stadt
         self.social = SocialEngine(city.id, city.name, llm=None)
         self.firm_ctx: dict[str, Any] = {}   # Firmen laut Lohnabrechnung: Name, Durchschnittslohn
+        self.prefer: dict[int, tuple[str, int]] = {}   # Bürger -> (empfohlene Firma, gültig bis Tick), nach Jobwechsel
 
 
 class CityNode(NodeBase):
     role = "city"
 
     def __init__(self, broker: Broker, node_id: str, config: Config, seed: int | None = None, llm=None,
-                 state: dict[str, Any] | None = None):
-        super().__init__(broker, node_id, config, llm=llm)
+                 state: dict[str, Any] | None = None, bench: dict[str, Any] | None = None,
+                 background_thinking: bool = True):
+        super().__init__(broker, node_id, config, llm=llm, bench=bench, background_thinking=background_thinking)
         self.seed = seed
         self.cities = {c.id: CityState(c, CityEngine(c, config, seed)) for c in config.cities
                        if c.node == node_id}
         for st in self.cities.values():
-            st.social.llm = llm
+            self._wire(st)
         if not self.cities:
             raise ValueError(f"In der Konfiguration gibt es keine Stadt für den Knoten '{node_id}'")
         self.vacancies: list[dict[str, Any]] = []     # freie Firmenplätze (Insolvenz), vom Master gemeldet
@@ -61,6 +64,14 @@ class CityNode(NodeBase):
         self._found_next = 0                           # frühester Tick der nächsten Gründungsüberlegung
         if state:
             self.load_state(state)
+
+    def _wire(self, st: CityState) -> None:
+        """Bürger-Geist und Gespräche der Stadt an Modell und Denk-Planer des Knotens hängen."""
+        st.social.llm = self.llm
+        st.social.thinker = self.thinker
+        mind = st.engine.minds
+        mind.llm, mind.thinker = self.llm, self.thinker
+        mind.think_per_hour = float(self.thinker.budget_per_hour)
 
     # --- Stand (Stichtag, Savegame) ----------------------------------------------
     def to_state(self) -> dict[str, Any]:
@@ -86,17 +97,25 @@ class CityNode(NodeBase):
             else:
                 st.engine = CityEngine(st.city, self.config, self.seed)
                 st.labor_active = False
+            st.prefer.clear()
+            self._wire(st)
 
     # --- Zeit ------------------------------------------------------------------
     def on_tick(self, data: dict[str, Any]) -> None:
         if self.paused:
             return
         for st in self.cities.values():
+            st.engine.minds.think_per_hour = float(self.thinker.budget_per_hour)
             st.engine.tick_needs(self.sim_time)
             self._social_step(st)
             for oid in [o for o, (t, _) in st.batches.items() if self.tick - t > BATCH_KEEP_TICKS]:
                 del st.batches[oid]
         self._maybe_found()
+
+    def on_thought(self) -> None:
+        """Nach dem Denk-Planer: Entscheidungen der Bürger ausführen (Umzug, Kredit, Kind, Gründung, Jobwechsel)."""
+        for st in self.cities.values():
+            apply_outcomes(self, st)
 
     # --- Neugründung nach Insolvenz --------------------------------------------
     def on_vacancy(self, data: dict[str, Any]) -> None:
@@ -115,27 +134,36 @@ class CityNode(NodeBase):
             if e.rng.random() > FOUND_CHANCE or not e.citizens:
                 continue
             founder = max(e.rng.sample(e.citizens, min(8, len(e.citizens))), key=lambda c: c.cash)
-            savings = int(founder.cash * 0.9)
-            if savings < self.min_capital * FOUND_MIN_SAVINGS:
-                continue
-            wanted = [g for g in self.config.goods.values() if g.need]
-            missing = [g for g in wanted if not (self.market.get(g.id) or {}).get("best_ask")] or wanted
-            if not missing:
-                continue
-            good = e.rng.choice(missing)
-            founder.cash -= savings
-            loan = max(0, self.min_capital - savings)
-            surname = founder.name.split()[-1]
+            if self.found_firm_for(st, founder):
+                return
 
-            def done(res: dict[str, Any], c=founder, amount=savings, who=founder.name, what=good.name) -> None:
-                if res.get("ok"):
-                    self.vacancies = [v for v in self.vacancies if v.get("firm") != res.get("firm")]
-                    self.log(f"{who} gründet eine Firma ({what}), Platz {res.get('firm')}")
-                else:
-                    c.cash += amount            # Gründung abgelehnt: Ersparnisse zurück
-            self.send(m.T_FOUND_FIRM, {"city": st.city.id, "citizen": founder.id, "name": f"{surname} {good.name}",
-                                       "product": good.id, "savings": savings, "loan": loan}, on_result=done)
-            return
+    def found_firm_for(self, st: CityState, founder) -> bool:
+        """Ein Bürger gründet in einem freien Platz (Ersparnisse plus Kredit). False, wenn kein Platz frei ist,
+        er zu wenig Geld hat oder nichts am Markt fehlt; sonst ist die Anfrage an den Master raus."""
+        if not self.vacancies or self.min_capital <= 0:
+            return False
+        e = st.engine
+        savings = int(founder.cash * 0.9)
+        if savings < self.min_capital * FOUND_MIN_SAVINGS:
+            return False
+        wanted = [g for g in self.config.goods.values() if g.need]
+        missing = [g for g in wanted if not (self.market.get(g.id) or {}).get("best_ask")] or wanted
+        if not missing:
+            return False
+        good = e.rng.choice(missing)
+        founder.cash -= savings
+        loan = max(0, self.min_capital - savings)
+        surname = founder.name.split()[-1]
+
+        def done(res: dict[str, Any], c=founder, amount=savings, who=founder.name, what=good.name) -> None:
+            if res.get("ok"):
+                self.vacancies = [v for v in self.vacancies if v.get("firm") != res.get("firm")]
+                self.log(f"{who} gründet eine Firma ({what}), Platz {res.get('firm')}")
+            else:
+                c.cash += amount            # Gründung abgelehnt: Ersparnisse zurück
+        self.send(m.T_FOUND_FIRM, {"city": st.city.id, "citizen": founder.id, "name": f"{surname} {good.name}",
+                                   "product": good.id, "savings": savings, "loan": loan}, on_result=done)
+        return True
 
     # --- Gespräche untereinander (city/social.py) ----------------------------------
     def _social_ctx(self, st: CityState) -> dict[str, Any]:
@@ -168,7 +196,7 @@ class CityNode(NodeBase):
     def on_reset(self) -> None:
         for cid, st in list(self.cities.items()):
             self.cities[cid] = CityState(st.city, CityEngine(st.city, self.config))
-            self.cities[cid].social.llm = self.llm
+            self._wire(self.cities[cid])
         self.log("Stadt zurückgesetzt")
 
     # --- Gespräche ---------------------------------------------------------------
@@ -289,6 +317,13 @@ class CityNode(NodeBase):
             if hint:
                 pr["prefer"] = hint["prefer"]
                 pr["min_wage"] = max(1, int(pr["min_wage"] * hint["wage_factor"]))
+        for pr in people:                      # nach einem Jobwechsel: bevorzugt die empfohlene Firma
+            pref = st.prefer.get(pr["id"])
+            if pref and self.tick <= pref[1]:
+                pr.setdefault("prefer", pref[0])
+        for cid in [i for i, (_f, until) in st.prefer.items() if self.tick > until or
+                    (by_id.get(i) is not None and by_id[i].employed)]:
+            del st.prefer[cid]
         if people:
             self.send(m.T_APPLY, {"city": city.id, "people": people})
 

@@ -543,6 +543,8 @@ class CityEngine:
             self.citizens.remove(c)
             self._by_rank = [x for x in self._by_rank if x.id != cid]
             self._noted.pop(cid, None)
+            self.minds.minds.pop(cid, None)                       # Kopf und offene Entscheidungen mit ihm
+            self.minds.pending = [r for r in self.minds.pending if r.citizen != cid]
 
     def day_reset(self, labor_market: bool = False) -> None:
         self.minds.on_day()

@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
+from virtualcompany.common.thinkrunner import Job
+
 log = logging.getLogger(__name__)
 
 LOG_KEEP = 30                 # Gesprächsprotokoll je Person
@@ -126,6 +128,7 @@ class SocialEngine:
         self.city_id, self.city_name = city_id, city_name
         self.cfg = config or SocialConfig()
         self.llm = llm
+        self.thinker: Any = None             # Denk-Läufer des Knotens (common/thinkrunner.py), sonst synchron
         self.rng = random.Random(f"social:{city_id}" if seed is None else seed)
         self.state: dict[int, PersonSocial] = {}
         self.rumors: dict[int, Rumor] = {}
@@ -320,6 +323,10 @@ class SocialEngine:
         source = "regeln"
         if important and self.llm is not None and self.llm_today < self.cfg.llm_per_day:
             self.llm_today += 1
+            if self.thinker is not None:        # Modell im Hintergrund: Vorlage gilt, bis der Satz fertig ist
+                entries = self._finish(tick, now, a, b, kind, topic, text, source, delta, importance)
+                self._queue_line(entries, a, b, kind, topic, text)
+                return
             fancy = self._llm_line(a, b, kind, topic, text)
             if fancy:
                 text, source = fancy, "modell"
@@ -327,19 +334,35 @@ class SocialEngine:
         self._finish(tick, now, a, b, kind, topic, text, source, delta, importance)
 
     def _finish(self, tick: int, now: datetime, a: Any, b: Any, kind: str, topic: str, text: str,
-                source: str, delta: float, importance: float) -> None:
+                source: str, delta: float, importance: float) -> list[dict[str, Any]]:
         self.stats["talks"] += 1
         self._bond(a, b, delta)
         when = now.strftime("%d.%m. %H:%M")
+        entries: list[dict[str, Any]] = []
         for me, other in ((a, b), (b, a)):
             s = self.ps(me.id)
-            s.log.append({"tick": tick, "time": when, "with": other.id, "with_name": other.name, "kind": kind,
-                          "topic": topic, "text": text, "source": source})
+            entry = {"tick": tick, "time": when, "with": other.id, "with_name": other.name, "kind": kind,
+                     "topic": topic, "text": text, "source": source}
+            entries.append(entry)
+            s.log.append(entry)
             s.mood_bonus = round(_clamp(s.mood_bonus + (4 * delta if delta > 0 else 8 * delta), -10, 10), 2)
             needs = getattr(me, "needs", None)
             if isinstance(needs, dict) and "freizeit" in needs and delta > 0:
                 needs["freizeit"] = max(0.0, needs["freizeit"] - 6 * delta * 10)
             self._remember(me, f"Gespräch mit {other.name} ({kind}, {topic}): {text}", importance)
+        return entries
+
+    def _queue_line(self, entries: list[dict[str, Any]], a: Any, b: Any, kind: str, topic: str, base: str) -> None:
+        """Satz des Modells später in die Protokolleinträge einsetzen (Denk-Läufer, nie im Tick)."""
+        def run() -> str | None:
+            return self._llm_line(a, b, kind, topic, base) or None
+
+        def apply(value: Any, source: str) -> None:
+            if source == "modell" and value:
+                for e in entries:
+                    e["text"], e["source"] = value, "modell"
+                self.stats["llm"] += 1
+        self.thinker.submit("gespraech", f"{self.city_id}:{a.id}-{b.id}", Job(run, lambda: None, apply))
 
     @staticmethod
     def _can_tip(a: Any, b: Any, ctx: dict[str, Any]) -> bool:

@@ -299,7 +299,50 @@ class LifeModel:
         self._leave_home()
         self._pocket_money()
         self._moves(leavers)
+        self._sync_minds()
         return leavers
+
+    def _sync_minds(self) -> None:
+        """Partner und Eltern/Kinder in den Bürger-Geist übertragen (Grundlage für Kind-/Umzugsentscheidungen);
+        getrennte Paare werden dort zu Bekannten."""
+        minds = getattr(self.engine, "minds", None)
+        if minds is None:
+            return
+        for p in self.persons.values():
+            if p.partner in self.persons and p.id < p.partner:
+                m = minds.get(p.id)
+                rel = m.relations.get(p.partner) if m is not None else None
+                if rel is None or rel.kind != "partner":
+                    minds.relate(p.id, p.partner, "partner", 60.0, 80.0)
+            for par in p.parents:
+                if par in self.persons:
+                    m = minds.get(p.id)
+                    if m is not None and par not in m.relations:
+                        minds.relate(p.id, par, "familie", 60.0, 80.0)
+            m = minds.minds.get(p.id)
+            if m is not None:
+                for oid, rel in m.relations.items():
+                    if rel.kind == "partner" and p.partner != oid:
+                        rel.kind, rel.affection = "bekannt", min(rel.affection, 0.0)
+
+    def request_child(self, cid: int) -> int | None:
+        """Wunsch eines Bürgers nach einem Kind (Entscheidung des Bürger-Geists): Das Paar bekommt eines, wenn
+        Partner und Mutter (Alter, Kinderzahl) es zulassen. Gibt die neue Bürger-ID zurück (sonst None)."""
+        p = self.persons.get(cid)
+        if not self.enabled or p is None or p.partner not in self.persons:
+            return None
+        q = self.persons[p.partner]
+        mom = p if p.sex == "w" else q if q.sex == "w" else None
+        if mom is None or not self.cfg.birth_age_min <= self.age(mom) <= self.cfg.birth_age_max:
+            return None
+        if len([k for k in self._kids_of(mom.id) if k in self.persons]) >= self.cfg.max_children:
+            return None
+        kid = self._birth(mom, self.households[mom.household])
+        minds = getattr(self.engine, "minds", None)
+        if minds is not None:
+            for par in (p.id, q.id):
+                minds.relate(par, kid, "familie", 80.0, 90.0)
+        return kid
 
     def _end_work(self, leavers: list[int]) -> None:
         for c in self.engine.citizens:
