@@ -10,7 +10,9 @@
 #   /opt/virtualcompany              Programmcode + Python-Umgebung (.venv)
 #   /etc/virtualcompany/welt.toml    Weltkonfiguration (beim ersten Mal aus config/ kopiert)
 #   /etc/virtualcompany/env          Redis-Zugang (nur root und Dienst lesbar)
-#   /var/lib/virtualcompany          Datenbank (welt.sqlite)
+#   /var/lib/virtualcompany          Datenbank (welt.sqlite), saves/ (Savegames), models/ (KI-Modelle),
+#                                    backup/ (tägliche Sicherung; besser auf ein zweites Laufwerk/USB zeigen lassen:
+#                                    VC_BACKUP_PATH in /etc/virtualcompany/env, z. B. /mnt/backup)
 #   Dienst: virtualcompany-master    Dashboard auf Port 8080
 set -euo pipefail
 
@@ -54,7 +56,7 @@ echo "==> Benutzer und Ordner"
 id -u "$SERVICE_USER" >/dev/null 2>&1 || \
     useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
 install -d -o root -g root -m 755 "$APP_DIR" "$ETC_DIR"
-install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$DATA_DIR"
+install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$DATA_DIR" "$DATA_DIR/models" "$DATA_DIR/backup"
 
 echo "==> Programmcode nach $APP_DIR"
 rsync -a --delete \
@@ -91,6 +93,9 @@ if [[ ! -f "$ETC_DIR/env" ]]; then
     chown root:"$SERVICE_USER" "$ETC_DIR/env"
     chmod 640 "$ETC_DIR/env"
 fi
+# Orte für KI-Modelle und tägliche Sicherung (nur anlegen, wenn noch nicht eingestellt)
+grep -q '^VC_MODELS_DIR=' "$ETC_DIR/env" || echo "VC_MODELS_DIR=$DATA_DIR/models" >> "$ETC_DIR/env"
+grep -q '^VC_BACKUP_PATH=' "$ETC_DIR/env" || echo "VC_BACKUP_PATH=$DATA_DIR/backup" >> "$ETC_DIR/env"
 PASS="$(grep '^VC_REDIS_PASSWORD=' "$ETC_DIR/env" | cut -d= -f2)"
 # Eigener Block am Ende der Konfiguration, wird bei jedem Lauf erneuert.
 # bind: auch aus dem Netz erreichbar (Clients), aber nur mit Passwort.

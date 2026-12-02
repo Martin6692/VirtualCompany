@@ -204,7 +204,7 @@ class Client:
             log.info("Modell %s vom Master geholt", entry.get("file"))
         except (ModelError, NotIntranetError, OSError, subprocess.SubprocessError) as e:
             log.error("Modell vom Master nicht verfügbar: %s", e)
-            self._notes.append(("warn", f"Modell {entry.get('file')} konnte nicht geholt werden: {e}"))
+            self._notes.append(("warning", f"Modell {entry.get('file')} konnte nicht geholt werden: {e}"))
 
     def _apply(self, a: dict[str, Any]) -> None:
         if not a.get("ok"):
