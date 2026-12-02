@@ -1,0 +1,74 @@
+# Grundidee: Eine lebende Welt mit Bewusstsein, Banken und Zentralfirmen
+
+Stand 2026-12-02. Entstanden aus einem langen Fragebogen mit Martin. Das hier ist der **Zielzustand**, noch nicht gebaut. Gebaut ist bisher die Spiel-Engine aus [Schritt 4](04-spiel-engine.md) (Bürger mit Bedürfnissen, Firmen mit Chef, Arbeitsmarkt, Zuteilung der Clients, Chatbox).
+
+## Leitbild
+
+Eine **richtige Wirtschaft, live simuliert**, in einem reinen Intranet. Der **Master ist der Router und die letzte Instanz**; jeder andere Rechner ist ein eigener Client mit einer Stadt oder einer Firma. Alle Köpfe (Bürger, Firmenchefs, Zentralbank, Zentralfirmen) sind KI-Figuren, die **dasselbe kleine Sprachmodell** benutzen, aber **jeweils eigenen Kontext, eigenes Gedächtnis, eigene Persönlichkeit** haben.
+
+## Beschlossen
+
+### Köpfe und Rechenleistung
+- **Ein gemeinsames Modell** für alle, individuell nur durch Kontext und Gedächtnis. Es läuft auf CPU, Zielhardware schwach (CPU, 16 GB DDR3).
+- **Jeder PC denkt nur für seine eigenen Leute** (Stadt-PC für seine Bürger, Firmen-PC für Chef und Mitarbeiter, Master für Zentralbank und Zentralfirmen). Kein gemeinsamer KI-Pool.
+- **Zeitmaßstab:** 1 Weltstunde = 1 Echtminute (also 1 Weltag = 24 Echtminuten), als Regler in der Leitstelle änderbar.
+- **Rolle der KI:** Alltag (essen, schlafen, Routine-Einkäufe) läuft nach Regeln. Die KI entscheidet das Große: Job wechseln, umziehen, Kredit aufnehmen, Kind bekommen, Firma gründen, wem man vertraut, was man glaubt.
+- **Bürgerzahl offen:** erst die Hardware messen (die Clients melden sie schon). Bauen wir skalierbar: Bürgerzahl und **Denkbudget pro PC** stehen in der Konfiguration. Rechenbeispiel: bei 1 Weltstunde = 1 Echtminute schafft ein PC etwa 4 bis 8 kurze Gedanken pro Weltstunde.
+
+### Das Bewusstsein eines Bürgers (alles vier)
+1. **Gedächtnis und Tagebuch:** Erlebnisse, Gespräche, Jobs; alte Erinnerungen werden verdichtet, damit der Kontext klein bleibt. Die inneren Gedanken sind nachlesbar.
+2. **Persönlichkeit, Werte, Ziele, Träume.**
+3. **Gefühle und Beziehungen:** Freude, Ärger, Angst, Einsamkeit; Freunde, Familie, Nachbarn, Kollegen.
+4. **Meinungen und Weltbild:** was er von Firmen, Preisen, der Zentralbank und anderen hält, auch aus Gerüchten (die falsch sein können).
+
+### Gespräche
+- Bürger reden **untereinander** über: Neuigkeiten und Gerüchte, Jobtipps/Chefs/Kollegen, Freundschaft/Familie/Streit, und **zwischen Städten** (der Master vermittelt).
+- Mit Martin kann jeder jederzeit reden (gibt es schon).
+
+### Lebenslauf und Zugehörigkeit
+- Voller Lebenslauf: Geburt, Altern, Familie, Tod, Umzug. **Jede Person gehört einer Stadt an, für die es einen PC gibt**; Umzug nur in solche Städte.
+- Haushalte (Familien) mit **Haushaltskonto plus persönlichem Taschengeld/Einkommen**. Erbe bei Tod, Teilung bei Trennung.
+
+### Zentralbank (im Master)
+- Nur eine **Zentralbank im Master**, geführt von einem **KI-Chef mit Regelwerk als Sicherung** (Leitzins, Kreditvergabe, Geldmenge). Martin kann ihn wie jede Person befragen und jederzeit von Hand übersteuern.
+- Sie hat das **Vermögen jeder Familie und jeder Person im Überblick**.
+- **Kreditnehmer:** Firmen, Bürger, Städte und Staat. **Sparkonten mit Zinsen** für alle.
+
+### Zentralfirmen im Master (nur KI-Chef, keine Mitarbeiter, kein eigener PC)
+Gesetzt: **O³** (Internet/Telefon), **Deutsche Rost** (Post), **Harz-IV-Bank** (Grundsicherung).
+Dazu gewünscht: **Tageshau** und **Antenne Lindenfeld** (Medien), **Finanzamt Steuer-Schlau**, **Gericht Recht & Ordnung**, **Deutsche Bummelbahn**, **Großmarkt Alles-Muss-Raus**, **Versicherung Sicher-ist-Sicher**.
+Keine Wasser-/Müllversorgung, dafür **Ereignisse**: etwa **alle 40 Minuten** passiert etwas (Breaking News, Blackout, Internet defekt, Bahnstreik …).
+
+### Wirtschaft
+- **Mehrere Firmen dürfen dasselbe Produkt herstellen** (echter Wettbewerb).
+- Die **KI-Chefs denken sich selbst aus**, was sie herstellen, und ob sie dafür Waren anderer Firmen brauchen. Der feste Rezeptkatalog wird zu einem **Erfindungssystem**, das der Master auf Plausibilität prüft (Zutaten, Arbeit, Kosten).
+- **Insolvenz:** Das Gericht wickelt ab, die Mitarbeiter werden arbeitslos, der **PC-Platz wird frei**, und ein **Bürger mit Idee und Kredit gründet dort neu** (neuer KI-Chef).
+
+## Daraus folgt (Architektur)
+
+| Baustein | Neu oder erweitert |
+|---|---|
+| Denk-Planer pro PC | Warteschlange für Denk- und Gesprächsaufträge, Priorität (wichtige Entscheidung vor Plausch), Budget pro Weltstunde, gemeinsamer Modellzugriff |
+| Bürger-Geist | Gedächtnisspeicher mit Verdichtung, Persönlichkeit, Ziele, Gefühle, Beziehungsgraph, Tagebuch; bei Diskless-Clients **liegt der Speicher beim Master** (NFS/Redis), nicht im RAM des Clients |
+| Gesprächs-Motor | Wer redet mit wem (Ort, Beziehung, Anlass), Gerüchte mit Wahrheitsgehalt, Auswirkungen auf Entscheidungen; Stadt-übergreifend über den Master |
+| Haushalte und Lebenslauf | Haushalts- und Personenkonten, Erbe, Geburt/Tod, Umzug |
+| Zentralbank | KI-Chef plus Regelwerk, Leitzins, Kredite, Sparkonten, Vermögensübersicht, Bonitätsprüfung |
+| Zentralfirmen | Je eine Master-Figur mit eigener Rolle, die Dienste anbietet (Post, Medien, Steuern, Gericht, Bahn, Großmarkt, Versicherung) |
+| Ereignis-Motor | Alle ~40 Minuten ein Ereignis, vom Master ausgewürfelt oder von einer Medien-/Staatsfigur ausgelöst |
+| Erfindungssystem | Chefs schlagen Produkte und Rezepte vor, der Master prüft und gibt sie frei |
+| Insolvenz und Neugründung | Gericht, Gläubiger, frei werdende Plätze, Gründung durch Bürger |
+
+## Vorgehen: pro große Aufgabe ein eigener Agent
+
+Damit nichts im Gesamtkontext ertrinkt, bekommt **jede große Aufgabe einen eigenen Agenten** mit eigenem Auftrag, eigenen Tests und eigener Doku. Reihenfolge nach Abhängigkeit:
+
+1. **Messen und Denk-Planer** (Hardware, Modell-Benchmark auf CPU, Denkbudget; Grundlage für alles Weitere)
+2. **Bürger-Geist** (Gedächtnis, Persönlichkeit, Ziele, Gefühle, Tagebuch)
+3. **Haushalte und Lebenslauf**
+4. **Zentralbank mit KI-Chef, Kredite, Sparkonten**
+5. **Gespräche untereinander** (Gerüchte, Jobtipps, Beziehungen, zwischen Städten)
+6. **Zentralfirmen und Ereignis-Motor**
+7. **Erfindungssystem und Wettbewerb, Insolvenz und Neugründung**
+
+## Offene Punkte
+Siehe die letzte Fragerunde (unten ergänzt, sobald beantwortet).

@@ -15,6 +15,7 @@ Details stehen in [docs/HANDOFF.md](docs/HANDOFF.md).
 1. [Master-PC installieren](docs/01-master-installation.md) – gewählter Weg: [per VM am Windows-PC](docs/01a-installation-per-vm.md)
 2. [Master-Software](docs/02-master-software.md) – Aufbau, Nachrichten, lokal testen, Installation
 3. [Netzwerk-Boot der Clients](docs/03-netzwerk-boot.md) – LTSP, eigenes Client-Netz, Werkbank-VMs
+5. [Grundidee (Zielzustand)](docs/05-grundidee.md) – Bewusstsein der Bürger, Zentralbank, Zentralfirmen, Erfindungen
 4. [Spiel-Engine](docs/04-spiel-engine.md) – Bürger, Firmen, Chef-Agenten, lokales Sprachmodell, Intranet-Prinzip
 
 ## Stand
