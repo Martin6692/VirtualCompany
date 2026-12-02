@@ -54,6 +54,8 @@ T_APPLY = "apply"          # {city, people: [{id, min_wage, skill}]}: arbeitslos
 T_QUIT = "quit"            # {city, ids}: Bürger kündigen
 T_ANSWER = "answer"        # {ask_id, agent, text, activity}: Antwort einer Person auf eine Frage
 T_ASSIGN = "assign"        # {machine, hostname}: Rechner fragt, welche Rolle er in der Welt bekommt
+T_APPLY_CREDIT = "apply_credit"  # {kind: firma|stadt|buerger, account|city+cid, amount, term_days, purpose, wealth}
+T_SAVINGS = "savings"      # {account, action: deposit|withdraw, amount}: Sparkonto der Zentralbank
 
 # --- Nachrichtentypen Master -> Knoten ------------------------------------------
 T_TICK = "tick"
@@ -67,6 +69,7 @@ T_TRADES = "trades"
 T_PAYROLL = "payroll"      # Master -> Stadt: {city, paid: {id: Netto}, employed: {id: Firma}}
 T_ASK = "ask"              # Master -> Knoten: {ask_id, agent, question} Frage an eine Person
 T_ASSIGNMENT = "assignment"  # Master -> Rechner: Rolle (node, role) und Weltkonfiguration
+T_CREDIT_RESULT = "credit_result"  # Master -> Knoten: {event: installment|reminder|insolvency|paid_off|savings_interest, ...}
 
 
 def now_iso() -> str:

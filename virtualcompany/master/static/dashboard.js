@@ -5,7 +5,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const esc = VC.esc;
-  const TABS = ["uebersicht", "rechner", "firmen", "markt", "arbeit", "ereignisse", "spielstaende", "warnungen", "logs"];
+  const TABS = ["uebersicht", "rechner", "firmen", "markt", "arbeit", "bank", "ereignisse", "spielstaende", "warnungen", "logs"];
   const PHASES = { lobby: "Wartet auf Start", running: "Läuft", paused: "Pausiert", ending: "Wird beendet", ended: "Beendet" };
 
   let S = null;                // letzter Zustand
@@ -525,7 +525,7 @@
       ln.innerHTML = `<option value="">alle</option>` + [...knownNodes].sort().map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
       ln.value = cur;
     }
-    ({ uebersicht: renderOverview, rechner: renderMachines, firmen: renderFirms, markt: renderMarket, arbeit: renderLabor,
+    ({ uebersicht: renderOverview, rechner: renderMachines, firmen: renderFirms, markt: renderMarket, arbeit: renderLabor, bank: () => VCBank.render(S),
        ereignisse: renderEvents, spielstaende: renderSaves, warnungen: renderWarnings, logs: renderLogs })[tab]();
   }
 

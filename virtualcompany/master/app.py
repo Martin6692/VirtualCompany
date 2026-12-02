@@ -155,6 +155,48 @@ def create_app(world: World) -> Flask:
             return fail(str(e), 404)
         return ok()
 
+    # --- Zentralbank -----------------------------------------------------------
+    @app.get("/api/bank")
+    def bank_state():
+        return jsonify(world.bank.summary())
+
+    @app.get("/api/bank/loans")
+    def bank_loans():
+        return jsonify(world.bank.loans_list(request.args.get("status") or None, request.args.get("borrower") or None))
+
+    @app.post("/api/bank/rate")
+    def bank_rate():
+        """Body: {"rate": 0.035} setzt den Leitzins von Hand, {"rate": null} gibt ihn dem Bankchef zurück."""
+        body = request.get_json(silent=True) or {}
+        try:
+            return ok(**world.bank.set_rate(body.get("rate")))
+        except (TypeError, ValueError) as e:
+            return fail(str(e))
+
+    @app.post("/api/bank/block")
+    def bank_block():
+        """Body: {"frozen": true} sperrt alle neuen Kredite; {"borrower": "firma-1", "blocked": true} einen Kreditnehmer."""
+        body = request.get_json(silent=True) or {}
+        if "frozen" in body:
+            world.bank.set_frozen(bool(body["frozen"]))
+        if body.get("borrower"):
+            world.bank.set_blocked(str(body["borrower"]), bool(body.get("blocked", True)))
+        if "frozen" not in body and not body.get("borrower"):
+            return fail("frozen oder borrower angeben")
+        return ok(frozen=world.bank.frozen, blocked=sorted(world.bank.blocked))
+
+    @app.post("/api/bank/loans")
+    def bank_manual_loan():
+        """Leitstelle vergibt einen Kredit ohne Bonitätsprüfung. Body: {"account", "amount", "term_days"}."""
+        body = request.get_json(silent=True) or {}
+        try:
+            with world._lock:
+                res = world.bank.manual_loan(str(body.get("account", "")), int(body.get("amount", 0)),
+                                             int(body.get("term_days", 14)), world.tick)
+        except (TypeError, ValueError, KeyError) as e:
+            return fail(str(e))
+        return jsonify(res)
+
     @app.errorhandler(404)
     def not_found(_e):
         if request.path.startswith("/api/"):
