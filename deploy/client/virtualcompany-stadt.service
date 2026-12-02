@@ -1,0 +1,18 @@
+# Stadt-Knoten (alle Städte dieses Knotens, Bürger mit Bedürfnissen) auf dem Stadt-PC.
+# Gleiche Voraussetzungen wie virtualcompany-firma.service; VC_NODE=stadt-pc.
+[Unit]
+Description=VirtualCompany Stadt-Knoten
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/virtualcompany
+EnvironmentFile=/etc/virtualcompany/node.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/virtualcompany/.venv/bin/python -m virtualcompany.city
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

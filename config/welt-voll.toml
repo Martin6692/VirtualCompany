@@ -1,0 +1,217 @@
+# VirtualCompany – Beispielwelt mit allem Drum und Dran
+#
+# Fünf Firmen (eine Lieferkette von Bauernhof über Bäckerei, dazu Stadtwerke,
+# Schneiderei, Kino) und zwei Städte. Gedacht zum Ausprobieren der Engine und als
+# Vorlage, sobald die Hardware erfasst ist (Anzahl Firmen = Anzahl Client-PCs).
+#
+#   python -m virtualcompany.simulate --config config/welt-voll.toml --days 30
+#
+# Beträge in Cent (100 = 1,00 €). Ein Tick = eine simulierte Stunde.
+
+[world]
+name = "VirtualCompany (Beispielwelt)"
+currency = "€"
+start_time = "2027-01-01T06:00:00"
+minutes_per_tick = 60
+ticks_per_second = 2.0
+investment_cost_per_labor = 300000   # +1 Arbeitseinheit pro Tick kostet 3.000 €
+reference_wage = 250                 # 2,50 € je Arbeitseinheit und Tick
+income_tax = 0.10
+profit_tax = 0.3                     # täglich 30 % des Firmen-Überschusses über dem Startkapital
+unemployment_benefit = 0.6
+
+[broker]
+type = "redis"
+url = "redis://127.0.0.1:6379/0"
+
+[database]
+path = "data/runtime/welt.sqlite"
+
+[web]
+host = "0.0.0.0"
+port = 8080
+
+# --- Güter -------------------------------------------------------------------
+[[good]]
+id = "getreide"
+name = "Getreide"
+unit = "kg"
+base_price = 110
+
+[[good]]
+id = "mehl"
+name = "Mehl"
+unit = "kg"
+base_price = 260
+
+[[good]]
+id = "brot"
+name = "Brot"
+unit = "Stück"
+base_price = 230
+need = "hunger"
+
+[[good]]
+id = "strom"
+name = "Strom"
+unit = "kWh"
+base_price = 25
+need = "energie"
+
+[[good]]
+id = "kleidung"
+name = "Kleidung"
+unit = "Stück"
+base_price = 900
+need = "kleidung"
+
+[[good]]
+id = "kinokarte"
+name = "Kinokarte"
+unit = "Stück"
+base_price = 170
+need = "freizeit"
+
+# --- Rezepte -----------------------------------------------------------------
+[[recipe]]
+id = "getreide_anbau"
+name = "Getreide anbauen"
+product = "getreide"
+output = 20
+labor = 8
+inputs = {}
+
+[[recipe]]
+id = "mehl_mahlen"
+name = "Mehl mahlen"
+product = "mehl"
+output = 10
+labor = 4
+inputs = { getreide = 12 }
+
+[[recipe]]
+id = "brot_backen"
+name = "Brot backen"
+product = "brot"
+output = 20
+labor = 8
+inputs = { mehl = 8 }
+
+[[recipe]]
+id = "strom_erzeugen"
+name = "Strom erzeugen"
+product = "strom"
+output = 100
+labor = 8
+inputs = {}
+unlock_cost = 1500000
+
+[[recipe]]
+id = "kleidung_naehen"
+name = "Kleidung nähen"
+product = "kleidung"
+output = 1
+labor = 3
+inputs = { strom = 2 }
+unlock_cost = 1000000
+
+[[recipe]]
+id = "kino_betrieb"
+name = "Kino betreiben"
+product = "kinokarte"
+output = 5
+labor = 3
+inputs = { strom = 5 }
+unlock_cost = 1200000
+
+# --- Firmen ------------------------------------------------------------------
+[[firm]]
+id = "firma-1"
+name = "Bauernhof Sonnenfeld"
+node = "client-1"
+workers = 2
+labor_per_tick = 10
+start_capital = 2000000
+recipes = ["getreide_anbau", "mehl_mahlen"]
+
+[[firm]]
+id = "firma-2"
+name = "Bäckerei Goldkruste"
+node = "client-2"
+workers = 2
+labor_per_tick = 10
+start_capital = 2000000
+recipes = ["brot_backen"]
+
+[[firm]]
+id = "firma-3"
+name = "Stadtwerke Lindenfeld"
+node = "client-3"
+workers = 2
+labor_per_tick = 8
+start_capital = 2000000
+recipes = ["strom_erzeugen"]
+
+[[firm]]
+id = "firma-4"
+name = "Schneiderei Faden"
+node = "client-4"
+workers = 2
+labor_per_tick = 3
+start_capital = 2000000
+recipes = ["kleidung_naehen"]
+
+[[firm]]
+id = "firma-5"
+name = "Kino Lichtspiel"
+node = "client-5"
+workers = 2
+labor_per_tick = 4
+start_capital = 2000000
+recipes = ["kino_betrieb"]
+
+# --- Städte ------------------------------------------------------------------
+[[city]]
+id = "stadt-1"
+name = "Lindenfeld"
+node = "stadt-pc"
+citizens = 100
+treasury = 3000000
+households_capital = 2000000
+
+[[city]]
+id = "stadt-2"
+name = "Bergheim"
+node = "stadt-pc"
+citizens = 60
+treasury = 1800000
+households_capital = 1200000
+
+# --- Ereignisse --------------------------------------------------------------
+[[event_type]]
+id = "krise"
+title = "Wirtschaftskrise"
+description = "Die Bürger halten ihr Geld zusammen, die Nachfrage sinkt."
+duration = 72
+params = { effect = "demand", factor = 0.6 }
+
+[[event_type]]
+id = "boom"
+title = "Aufschwung"
+description = "Gute Stimmung, die Bürger kaufen mehr."
+duration = 72
+params = { effect = "demand", factor = 1.4 }
+
+[[event_type]]
+id = "staatsauftrag"
+title = "Staatsauftrag"
+description = "Der Staat kauft eine große Menge Brot."
+duration = 24
+params = { effect = "state_order", good = "brot", qty = 200, limit = 400 }
+
+[[event_type]]
+id = "kältewelle"
+title = "Kältewelle"
+description = "Alle brauchen mehr Strom."
+duration = 48
+params = { effect = "demand", good = "strom", factor = 1.8 }

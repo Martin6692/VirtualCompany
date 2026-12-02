@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -21,6 +21,25 @@ class Good:
     unit: str
     base_price: int
     need: str | None = None
+
+
+@dataclass(frozen=True)
+class NeedSpec:
+    """Ein Bürger-Bedürfnis. Pegel 0 (satt) bis 100 (dringend)."""
+    id: str
+    rise_per_hour: float      # Anstieg pro simulierter Stunde
+    relief_per_unit: float    # so viel senkt eine Einheit des Guts den Pegel
+    trigger: float = 30.0     # ab diesem Pegel wird eingekauft und verbraucht
+    weight: float = 1.0       # Gewicht für die Zufriedenheit
+
+
+# Vorgaben, falls die Konfiguration nichts anderes sagt ([[need]] in welt.toml)
+NEED_DEFAULTS: dict[str, NeedSpec] = {
+    "hunger":   NeedSpec("hunger", 4.2, 33.0, 30.0, 2.0),    # ~3 Mahlzeiten pro Tag
+    "energie":  NeedSpec("energie", 4.2, 10.0, 35.0, 1.0),   # Strom für den Haushalt
+    "freizeit": NeedSpec("freizeit", 1.0, 50.0, 45.0, 0.6),  # ~1 Kinobesuch alle 2 Tage
+    "kleidung": NeedSpec("kleidung", 0.08, 50.0, 60.0, 0.5), # ein Stück alle paar Wochen
+}
 
 
 @dataclass(frozen=True)
@@ -87,6 +106,11 @@ class Config:
     cities: tuple[CityConfig, ...]
     event_types: dict[str, EventType]
     source: Path | None = None
+    needs: dict[str, NeedSpec] = field(default_factory=dict)
+    reference_wage: int = 250          # Cent pro Arbeitseinheit und Tick (Richtwert)
+    income_tax: float = 0.10           # Anteil der Löhne, der an die Stadtkasse geht
+    unemployment_benefit: float = 0.6  # Arbeitslosengeld als Anteil des Richtlohns
+    profit_tax: float = 0.3            # Anteil des Überschusses über dem Startkapital, der täglich an die Städte geht
 
 
 def _req(table: dict, key: str, ctx: str) -> Any:
@@ -200,6 +224,25 @@ def parse_config(raw: dict, source: Path | None = None) -> Config:
         event_types[eid] = EventType(eid, str(e.get("title", eid)), str(e.get("description", "")),
                                      int(e.get("duration", 24)), params)
 
+    needs: dict[str, NeedSpec] = dict(NEED_DEFAULTS)
+    for n in raw.get("need", []):
+        nid = str(_req(n, "id", "need"))
+        base = needs.get(nid) or NeedSpec(nid, 1.0, 50.0)
+        spec = NeedSpec(nid, float(n.get("rise_per_hour", base.rise_per_hour)),
+                        float(n.get("relief_per_unit", base.relief_per_unit)),
+                        float(n.get("trigger", base.trigger)), float(n.get("weight", base.weight)))
+        if spec.rise_per_hour < 0 or spec.relief_per_unit <= 0 or not 0 <= spec.trigger <= 100:
+            raise ConfigError(f"need {nid}: rise_per_hour >= 0, relief_per_unit > 0, trigger 0..100 nötig")
+        needs[nid] = spec
+    for g in goods.values():
+        if g.need and g.need not in needs:
+            raise ConfigError(f"good {g.id}: unbekanntes Bedürfnis '{g.need}' (bekannt: {', '.join(needs)})")
+    tax = float(w.get("income_tax", 0.10))
+    benefit = float(w.get("unemployment_benefit", 0.6))
+    profit_tax = float(w.get("profit_tax", 0.3))
+    if not 0 <= tax < 1 or not 0 <= benefit <= 1 or not 0 <= profit_tax <= 1:
+        raise ConfigError("world: income_tax 0..<1, unemployment_benefit 0..1 und profit_tax 0..1 nötig")
+
     start = w.get("start_time", "2027-01-01T06:00:00")
     start_time = start if isinstance(start, datetime) else datetime.fromisoformat(str(start))
 
@@ -221,4 +264,9 @@ def parse_config(raw: dict, source: Path | None = None) -> Config:
         cities=tuple(cities),
         event_types=event_types,
         source=source,
+        needs=needs,
+        reference_wage=int(w.get("reference_wage", 250)),
+        income_tax=tax,
+        unemployment_benefit=benefit,
+        profit_tax=profit_tax,
     )

@@ -25,3 +25,6 @@ models/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Offline-Paketlager (groß, wird lokal erzeugt)
+wheelhouse/

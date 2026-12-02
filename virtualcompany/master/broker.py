@@ -13,6 +13,7 @@ import logging
 import threading
 from typing import Any, Callable
 
+from virtualcompany.common.intranet import require_intranet
 from virtualcompany.common.messages import decode, encode
 
 log = logging.getLogger(__name__)
@@ -61,6 +62,8 @@ class MemoryBroker(Broker):
 class RedisBroker(Broker):
     def __init__(self, url: str):
         import redis  # erst hier, damit Tests ohne Redis-Paket laufen
+
+        require_intranet(url, "Redis-Adresse")
 
         self._redis = redis.Redis.from_url(url, decode_responses=True, health_check_interval=30)
         self._redis.ping()

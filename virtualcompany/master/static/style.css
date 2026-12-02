@@ -122,8 +122,12 @@ body.kiosk { font-size: 18px; }
 .kiosk-grid { display: grid; gap: 1.2rem; padding: 1.2rem 1.6rem;
               grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
 .big-number .number { font-size: 2.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.bar-row { display: grid; grid-template-columns: 7rem 1fr 7rem; gap: 0.7rem; align-items: center; margin: 0.4rem 0; }
+.bar-row { display: grid; grid-template-columns: 10.5rem 1fr 7rem; gap: 0.7rem; align-items: center; margin: 0.4rem 0; }
 .bar-row .bar { height: 14px; margin: 0; }
 .bar-value { text-align: right; font-variant-numeric: tabular-nums; }
 .big { font-size: 2rem; font-weight: 700; margin-right: 0.3rem; }
 .kiosk .logs { max-height: 50vh; font-size: 0.85rem; }
+
+/* Anzeigebalken mit Warnstufen */
+.bar.warn > span { background: var(--warn, #d9a441); }
+.bar.bad > span { background: var(--bad, #d6584f); }

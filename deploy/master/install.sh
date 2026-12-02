@@ -63,8 +63,13 @@ rsync -a --delete \
 
 echo "==> Python-Umgebung"
 [[ -x "$APP_DIR/.venv/bin/python" ]] || python3 -m venv "$APP_DIR/.venv"
-"$APP_DIR/.venv/bin/pip" install -q --upgrade pip
-"$APP_DIR/.venv/bin/pip" install -q -r "$APP_DIR/requirements.txt"
+if [[ -d "$REPO_DIR/wheelhouse" ]]; then
+    echo "    Offline-Paketlager gefunden (wheelhouse): kein Internet nötig"
+    "$APP_DIR/.venv/bin/pip" install -q --no-index --find-links "$REPO_DIR/wheelhouse" -r "$APP_DIR/requirements.txt"
+else
+    "$APP_DIR/.venv/bin/pip" install -q --upgrade pip
+    "$APP_DIR/.venv/bin/pip" install -q -r "$APP_DIR/requirements.txt"
+fi
 
 echo "==> Konfiguration"
 if [[ ! -f "$ETC_DIR/welt.toml" ]]; then

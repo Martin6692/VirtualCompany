@@ -5,6 +5,11 @@
 Zum Testen ohne Redis, mit Demo-Firma und Demo-Stadt:
 
     python -m virtualcompany.master --broker memory --demo --autostart --host 127.0.0.1
+
+Mit der echten Engine (Chef-Agenten, Mitarbeiter, Bürger mit Bedürfnissen):
+
+    python -m virtualcompany.master --broker memory --engine --autostart --host 127.0.0.1 \
+        --config config/welt-voll.toml
 """
 
 from __future__ import annotations
@@ -12,6 +17,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from pathlib import Path
 
 from virtualcompany.common.config import ConfigError, load_config
 from virtualcompany.master.app import create_app
@@ -28,6 +34,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--host", help="Adresse des Web-Servers")
     ap.add_argument("--port", type=int, help="Port des Web-Servers")
     ap.add_argument("--demo", action="store_true", help="Demo-Firma und Demo-Stadt im Master mitlaufen lassen")
+    ap.add_argument("--engine", action="store_true",
+                    help="echte Firmen- und Stadt-Knoten (Chef-Agenten, Bürger) im Master mitlaufen lassen")
+    ap.add_argument("--model", help="Ollama-Modell für die Chefs im --engine-Betrieb (sonst nur Regeln)")
     ap.add_argument("--autostart", action="store_true", help="Welt sofort starten")
     ap.add_argument("--debug", action="store_true", help="ausführliches Log")
     args = ap.parse_args(argv)
@@ -47,6 +56,19 @@ def main(argv: list[str] | None = None) -> int:
         from virtualcompany.demo import attach_demo_nodes
         attach_demo_nodes(broker, config)
         world.logs.add("master", "Demo-Knoten aktiv (regelbasierte Platzhalter)")
+
+    if args.engine:
+        from virtualcompany.engine import attach_engine_nodes
+        factory = None
+        if args.model:
+            from virtualcompany.firm.llm import OllamaClient
+            from virtualcompany.firm.strategy import OllamaStrategist, RuleStrategist
+
+            def factory(cfg, _firm):
+                return OllamaStrategist(cfg, client=OllamaClient(args.model), fallback=RuleStrategist(cfg))
+        attach_engine_nodes(broker, config, strategist_factory=factory,
+                            memory_dir=str(Path(config.db_path).parent / "gedaechtnis"))
+        world.logs.add("master", "Engine-Knoten aktiv (Chef-Agenten und Bürger im Master-Prozess)")
 
     world.start_loop()
     if args.autostart:

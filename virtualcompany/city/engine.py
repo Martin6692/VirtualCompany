@@ -1,0 +1,423 @@
+"""Stadt-Engine: regelbasierte Bürger mit Bedürfnissen, Geld und Arbeit.
+
+Keine KI pro Bürger. Jeder Bürger hat
+- Bedürfnisse (Pegel 0 = satt … 100 = dringend), die mit der Zeit steigen,
+- eine Geldbörse und einen kleinen Vorrat,
+- Eigenschaften (Sparsamkeit, Appetit, Geschick), die ihn von anderen unterscheiden,
+- einen Arbeitsstatus.
+
+Pro Tick: Bedürfnisse steigen, Vorräte werden verbraucht, wer hungrig/durstig …
+ist und Geld hat, bietet am Markt. Nachfrage-Faktoren des Masters (Krise, Boom)
+verändern, wie schnell Bürger kaufen.
+
+Diese Datei kennt weder Redis noch den Master; sie ist reine Logik und deshalb
+einfach zu testen. Die Verbindung zum Master steht in virtualcompany/city/node.py.
+
+Geld: Die Geldbörsen der Bürger sind eine Unterbuchhaltung des Haushaltskontos
+im Ledger. Der Knoten gleicht sie bei jeder Kontenmeldung ab.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from virtualcompany.common.config import CityConfig, Config
+
+FIRST_NAMES = ("Anna", "Ben", "Clara", "David", "Elif", "Felix", "Greta", "Hannes", "Ida", "Jonas",
+               "Katja", "Lukas", "Mia", "Nils", "Olga", "Paul", "Rana", "Sven", "Tina", "Uwe",
+               "Vera", "Willi", "Xenia", "Yusuf", "Zoe", "Emil", "Lena", "Max", "Nora", "Otto")
+LAST_NAMES = ("Berger", "Dietrich", "Engel", "Fischer", "Graf", "Hoffmann", "Jung", "Keller", "Lang",
+              "Maier", "Neumann", "Ostermann", "Peters", "Richter", "Schmid", "Thomas", "Vogel", "Weber")
+
+SLEEP_FROM, SLEEP_TO = 23, 6      # Stunden, in denen niemand einkauft
+MAX_UNITS_PER_TICK = 6            # so viel kauft ein Bürger pro Bedürfnis und Tick höchstens
+EMA_TICKS = 24.0                  # Glättung des Lohneinkommens für die Beschäftigung
+START_EMPLOYMENT = 0.85           # Annahme beim ersten Start
+SHIFT_FACTOR = 3.0                # ein Arbeitsplatz arbeitet 8 von 24 Stunden: 3 Beschäftigte je Arbeitseinheit
+PRICE_TIERS = 4                   # so viele Preisstufen pro Gut und Tick
+
+
+@dataclass
+class Citizen:
+    id: int
+    name: str
+    skill: float                  # Geschick: bestimmt Lohnanteil
+    thrift: float                 # Sparsamkeit 0.6 (verschwenderisch) … 1.4 (sparsam)
+    appetite: float               # Bedürfnisse steigen schneller/langsamer
+    job_rank: float               # Reihenfolge, in der Bürger Arbeit bekommen
+    cash: int = 0
+    needs: dict[str, float] = field(default_factory=dict)
+    stock: dict[str, int] = field(default_factory=dict)
+    employed: bool = False
+    income: int = 0               # Summe aller Einnahmen (Cent)
+    spent: int = 0                # Summe aller Ausgaben (Cent)
+    desperate_ticks: int = 0      # Ticks mit einem Pegel >= 95
+
+    def mood(self, weights: dict[str, float]) -> float:
+        """Zufriedenheit 0 (am Boden) … 100 (alles gestillt)."""
+        total = sum(weights.values()) or 1.0
+        return 100.0 - sum(self.needs.get(n, 0.0) * w for n, w in weights.items()) / total
+
+
+@dataclass
+class Demand:
+    citizen: Citizen
+    good: str
+    qty: int
+    limit: int
+    urgency: float
+    filled: int = 0
+
+    @property
+    def remaining(self) -> int:
+        return self.qty - self.filled
+
+
+@dataclass
+class Batch:
+    """Eine Kauforder am Markt, hinter der mehrere Bürger stehen."""
+    good: str
+    limit: int
+    demands: list[Demand]
+    order_id: int | None = None
+
+    @property
+    def qty(self) -> int:
+        return sum(d.qty for d in self.demands)
+
+    @property
+    def remaining(self) -> int:
+        return sum(d.remaining for d in self.demands)
+
+
+class CityEngine:
+    def __init__(self, city: CityConfig, config: Config, seed: int | None = None):
+        self.city = city
+        self.config = config
+        self.rng = random.Random(city.id if seed is None else seed)
+        self.needs = config.needs
+        # Bedürfnis -> Güter, die es stillen
+        self.need_goods: dict[str, list[str]] = {}
+        for g in config.goods.values():
+            if g.need in self.needs:
+                self.need_goods.setdefault(g.need, []).append(g.id)
+        self.weights = {n: self.needs[n].weight for n in self.need_goods}
+
+        self.citizens: list[Citizen] = [self._make_citizen(i) for i in range(city.citizens)]
+        ranks = sorted(self.citizens, key=lambda c: c.job_rank)
+        self._by_rank = ranks
+        self.initialized = False
+        self.income_ema = START_EMPLOYMENT * city.citizens * config.reference_wage / SHIFT_FACTOR
+        self.jobs = 0
+        self._apply_jobs(round(START_EMPLOYMENT * city.citizens))
+        self.consumed_today: dict[str, int] = {}
+        self.bought_today: dict[str, int] = {}
+        self.spent_today = 0
+        self._noted: dict[int, int] = {}
+
+    # --- Aufbau ----------------------------------------------------------------
+    def _make_citizen(self, i: int) -> Citizen:
+        r = self.rng
+        c = Citizen(
+            id=i + 1, name=f"{r.choice(FIRST_NAMES)} {r.choice(LAST_NAMES)}",
+            skill=round(r.uniform(0.8, 1.4), 2), thrift=round(r.uniform(0.6, 1.4), 2),
+            appetite=round(r.uniform(0.8, 1.2), 2), job_rank=r.random())
+        c.needs = {n: round(r.uniform(0, 40), 1) for n in self.needs}
+        return c
+
+    def init_wealth(self, total: int) -> None:
+        """Ersparnisse zufällig, aber nicht extrem ungleich auf die Bürger verteilen."""
+        if self.initialized or not self.citizens:
+            return
+        weights = [self.rng.lognormvariate(0, 0.5) for _ in self.citizens]
+        s = sum(weights)
+        for c, w in zip(self.citizens, weights):
+            c.cash = int(total * w / s)
+        self._fix_rounding(total)
+        self.initialized = True
+
+    def _fix_rounding(self, total: int) -> None:
+        rest = total - self.wallet_sum()
+        if rest and self.citizens:
+            self.citizens[0].cash += rest
+
+    # --- Zeit ------------------------------------------------------------------
+    @staticmethod
+    def asleep(sim_time: datetime) -> bool:
+        return sim_time.hour >= SLEEP_FROM or sim_time.hour < SLEEP_TO
+
+    def tick_needs(self, sim_time: datetime) -> None:
+        h = self.config.minutes_per_tick / 60.0
+        sleeping = self.asleep(sim_time)
+        for c in self.citizens:
+            for n, spec in self.needs.items():
+                f = 0.5 if sleeping and n in ("hunger", "freizeit") else 1.0
+                c.needs[n] = min(100.0, c.needs[n] + spec.rise_per_hour * h * c.appetite * f)
+            if max(c.needs.values(), default=0) >= 95:
+                c.desperate_ticks += 1
+            else:
+                c.desperate_ticks = 0
+
+    # --- Verbrauch -------------------------------------------------------------
+    def consume(self) -> dict[str, int]:
+        """Bürger verbrauchen, was sie haben, wenn das Bedürfnis den Auslöser erreicht."""
+        used: dict[str, int] = {}
+        for c in self.citizens:
+            for n, goods in self.need_goods.items():
+                spec = self.needs[n]
+                level = c.needs[n]
+                if level < spec.trigger * 0.8:
+                    continue
+                for g in goods:
+                    have = c.stock.get(g, 0)
+                    if have <= 0:
+                        continue
+                    units = min(have, max(1, int(level // spec.relief_per_unit)))
+                    c.stock[g] = have - units
+                    level = max(0.0, level - units * spec.relief_per_unit)
+                    used[g] = used.get(g, 0) + units
+                    if level < spec.trigger * 0.5:
+                        break
+                c.needs[n] = level
+        for g, q in used.items():
+            self.consumed_today[g] = self.consumed_today.get(g, 0) + q
+        return used
+
+    # --- Einkauf planen --------------------------------------------------------
+    def plan(self, prices: dict[str, int], factors: dict[str, float], sim_time: datetime,
+             free_cash: int) -> list[Batch]:
+        if self.asleep(sim_time) or free_cash <= 0:
+            return []
+        demands: list[Demand] = []
+        for c in self.citizens:
+            reserved = 0
+            for n, goods in self.need_goods.items():
+                spec = self.needs[n]
+                good = max(goods, key=lambda g: spec.relief_per_unit / max(1, prices.get(g, self._base(g))))
+                f = max(0.2, float(factors.get(good, 1.0)))
+                level = c.needs[n]
+                if level < spec.trigger / f:
+                    continue
+                have = sum(c.stock.get(g, 0) for g in goods) * spec.relief_per_unit
+                deficit = level - have
+                if deficit <= 0:
+                    continue
+                ref = max(1, prices.get(good, self._base(good)))
+                urgency = level / 100.0
+                frac = 1.0 if level >= 85 else min(1.0, 0.35 * c.thrift * f)
+                limit = max(1, int(ref * (1.0 + 0.05 + 0.45 * urgency)))
+                budget = int((c.cash - reserved) * frac)
+                qty = min(MAX_UNITS_PER_TICK, math.ceil(deficit / spec.relief_per_unit), budget // limit)
+                if qty <= 0:
+                    continue
+                reserved += qty * limit
+                demands.append(Demand(c, good, qty, limit, urgency))
+
+        # Reicht das Haushaltskonto nicht für alle Gebote, fallen die weniger dringenden weg.
+        total = sum(d.qty * d.limit for d in demands)
+        if total > free_cash:
+            demands.sort(key=lambda d: -d.urgency)
+            kept, used = [], 0
+            for d in demands:
+                cost = d.qty * d.limit
+                if used + cost <= free_cash:
+                    kept.append(d)
+                    used += cost
+            demands = kept
+        return self._batches(demands)
+
+    def _base(self, good: str) -> int:
+        return self.config.goods[good].base_price
+
+    @staticmethod
+    def _batches(demands: list[Demand]) -> list[Batch]:
+        by_good: dict[str, list[Demand]] = {}
+        for d in demands:
+            by_good.setdefault(d.good, []).append(d)
+        batches: list[Batch] = []
+        for good, items in by_good.items():
+            items.sort(key=lambda d: (-d.urgency, d.citizen.id))
+            size = max(1, math.ceil(len(items) / PRICE_TIERS))
+            for i in range(0, len(items), size):
+                chunk = items[i:i + size]
+                # Das niedrigste Limit der Gruppe: so zahlt niemand mehr als sein eigenes Limit.
+                batches.append(Batch(good, min(d.limit for d in chunk), chunk))
+        return batches
+
+    # --- Abrechnung ------------------------------------------------------------
+    def apply_fill(self, batch: Batch, qty: int, price: int) -> int:
+        """Ein Teil der Order wurde ausgeführt. Gibt die tatsächlich verteilte Menge zurück."""
+        left = qty
+        for d in batch.demands:
+            if left <= 0:
+                break
+            q = min(d.remaining, left)
+            if q <= 0:
+                continue
+            self._receive(d.citizen, d.good, q, price)
+            d.filled += q
+            left -= q
+        return qty - left
+
+    def apply_unattributed_fill(self, good: str, qty: int, price: int) -> None:
+        """Ware ohne bekannte Bestellung (z. B. nach einem Neustart): an die Bedürftigsten."""
+        spec = self.needs.get(self.config.goods[good].need or "")
+        key = (lambda c: -c.needs.get(spec.id, 0)) if spec else (lambda c: c.id)
+        for c in sorted(self.citizens, key=key):
+            if qty <= 0:
+                break
+            self._receive(c, good, 1, price)
+            qty -= 1
+
+    def _receive(self, c: Citizen, good: str, qty: int, price: int) -> None:
+        cost = min(c.cash, qty * price)
+        c.cash -= cost
+        c.spent += cost
+        c.stock[good] = c.stock.get(good, 0) + qty
+        self.spent_today += cost
+        self.bought_today[good] = self.bought_today.get(good, 0) + qty
+
+    def wallet_sum(self) -> int:
+        return sum(c.cash for c in self.citizens)
+
+    def scale_wallets(self, actual: int) -> None:
+        """Die Börsen passen nicht zum Konto: alle anteilig angleichen."""
+        total = self.wallet_sum()
+        if total <= 0:
+            for c in self.citizens:
+                c.cash = actual // max(1, len(self.citizens))
+        else:
+            for c in self.citizens:
+                c.cash = int(c.cash * actual / total)
+        self._fix_rounding(actual)
+
+    def reconcile_goods(self, holdings: dict[str, int]) -> None:
+        """Die Vorräte der Bürger dürfen nie größer sein als das Lager des Haushaltskontos."""
+        for g in {g for c in self.citizens for g in c.stock}:
+            held = holdings.get(g, 0)
+            total = sum(c.stock.get(g, 0) for c in self.citizens)
+            if total > held:
+                over = total - held
+                for c in sorted(self.citizens, key=lambda c: -c.stock.get(g, 0)):
+                    take = min(over, c.stock.get(g, 0))
+                    c.stock[g] = c.stock.get(g, 0) - take
+                    over -= take
+                    if over <= 0:
+                        break
+
+    # --- Arbeit und Einkommen --------------------------------------------------
+    def _apply_jobs(self, n: int) -> None:
+        n = max(0, min(len(self.citizens), n))
+        self.jobs = n
+        for i, c in enumerate(self._by_rank):
+            c.employed = i < n
+
+    def employed(self) -> list[Citizen]:
+        return [c for c in self.citizens if c.employed]
+
+    def unemployed(self) -> list[Citizen]:
+        return [c for c in self.citizens if not c.employed]
+
+    def distribute_wages(self, gross: int) -> tuple[int, int]:
+        """Lohneingang auf die Beschäftigten verteilen. Gibt (Steuer, Netto) zurück."""
+        self.income_ema += (gross - self.income_ema) / EMA_TICKS
+        wage = max(1, self.config.reference_wage)
+        self._apply_jobs(math.ceil(self.income_ema / wage * SHIFT_FACTOR - 0.25))
+        tax = int(gross * self.config.income_tax)
+        net = gross - tax
+        workers = self.employed()
+        if not workers:
+            workers = list(self.citizens)  # Lohn ohne bekannte Beschäftigte: an alle
+        self._credit(workers, net, weighted=True)
+        return tax, net
+
+    def _credit(self, people: list[Citizen], amount: int, weighted: bool) -> None:
+        if amount <= 0 or not people:
+            return
+        weights = [c.skill if weighted else 1.0 for c in people]
+        s = sum(weights)
+        given = 0
+        for c, w in zip(people, weights):
+            share = int(amount * w / s)
+            c.cash += share
+            c.income += share
+            given += share
+        people[0].cash += amount - given
+        people[0].income += amount - given
+
+    def pay_benefits(self, treasury: int) -> int:
+        """Arbeitslosengeld aus der Stadtkasse. Gibt die ausgezahlte Summe zurück."""
+        idle = self.unemployed()
+        if not idle:
+            return 0
+        each = int(self.config.reference_wage * self.config.unemployment_benefit / SHIFT_FACTOR)
+        total = min(each * len(idle), max(0, treasury))
+        if total <= 0:
+            return 0
+        self._credit(idle, total, weighted=False)
+        return total
+
+    def surplus_payout(self, treasury: int, reserve: int) -> int:
+        """Ist die Stadtkasse über ihrer Reserve, gibt sie einen Teil des Überschusses zurück."""
+        extra = int((treasury - reserve) * 0.01)
+        if extra <= 0:
+            return 0
+        self._credit(self.citizens, extra, weighted=False)
+        return extra
+
+    # --- Auswertung ------------------------------------------------------------
+    def churn(self, share: float = 0.06) -> None:
+        """Stellenwechsel: jeden Tag verlieren/finden einige Bürger Arbeit, damit niemand dauerhaft draußen bleibt."""
+        k = max(1, int(len(self.citizens) * share))
+        for c in self.rng.sample(self.citizens, min(k, len(self.citizens))):
+            c.job_rank = self.rng.random()
+        self._by_rank = sorted(self.citizens, key=lambda c: c.job_rank)
+        self._apply_jobs(self.jobs)
+
+    def day_reset(self) -> None:
+        self.churn()
+        self.consumed_today = {}
+        self.bought_today = {}
+        self.spent_today = 0
+
+    def stats(self) -> dict[str, Any]:
+        n = max(1, len(self.citizens))
+        mood = sum(c.mood(self.weights) for c in self.citizens) / n
+        need_avg = {k: round(sum(c.needs.get(k, 0) for c in self.citizens) / n, 1) for k in self.need_goods}
+        cash = sorted(c.cash for c in self.citizens)
+        return {
+            "citizens": len(self.citizens),
+            "employed": len(self.employed()),
+            "unemployment": round(1 - len(self.employed()) / n, 3),
+            "mood": round(mood, 1),
+            "needs": need_avg,
+            "cash_total": sum(cash),
+            "cash_avg": sum(cash) // n,
+            "cash_median": cash[len(cash) // 2] if cash else 0,
+            "desperate": sum(1 for c in self.citizens if c.desperate_ticks >= 1),
+            "bought_today": dict(self.bought_today),
+            "consumed_today": dict(self.consumed_today),
+            "spent_today": self.spent_today,
+        }
+
+    def notables(self, tick: int) -> list[str]:
+        """Besondere Momente für das Log (und später für ein Sprachmodell als Erzähler)."""
+        out: list[str] = []
+        for c in self.citizens:
+            if c.desperate_ticks in (24, 72) and self._noted.get(c.id) != c.desperate_ticks:
+                self._noted[c.id] = c.desperate_ticks
+                days = c.desperate_ticks // 24
+                out.append(f"{c.name} ({'ohne Arbeit' if not c.employed else 'in Arbeit'}) leidet seit "
+                           f"{days} Tag{'en' if days > 1 else ''} große Not")
+        return out[:3]
+
+    def sample(self, k: int = 8) -> list[dict[str, Any]]:
+        """Einige Bürger für die Anzeige (die mit der größten Not zuerst)."""
+        worst = sorted(self.citizens, key=lambda c: c.mood(self.weights))[:k]
+        return [{"id": c.id, "name": c.name, "employed": c.employed, "cash": c.cash,
+                 "mood": round(c.mood(self.weights)), "needs": {n: round(v) for n, v in c.needs.items()}}
+                for c in worst]

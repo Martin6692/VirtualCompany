@@ -2,7 +2,7 @@
 
 Die Master-Software ist das Herz der Welt: Ledger, Markt, Produktion, Ereignisse, Zeittakt und Leitstelle. Sie läuft als Dienst auf dem Master-PC. Firmen und Städte sind eigene Knoten, die über Redis mit ihr sprechen.
 
-Stand 2026-12-01: fertig und getestet (33 automatische Tests). Firmen- und Stadt-Knoten gibt es noch nicht. Zum Ausprobieren laufen **Demo-Knoten** mit, das sind regelbasierte Platzhalter.
+Stand 2026-12-02: fertig und getestet. Die echten Firmen- und Stadt-Knoten (Chef-Agenten, Bürger mit Bedürfnissen) stehen in [Schritt 4: Spiel-Engine](04-spiel-engine.md). Zum schnellen Ausprobieren gibt es weiterhin die **Demo-Knoten** (`--demo`), regelbasierte Platzhalter.
 
 ## Aufbau
 

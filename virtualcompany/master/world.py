@@ -360,7 +360,14 @@ class World:
                 "households": {"account": hh, "balance": self.ledger.balance(hh),
                                "holdings": self.ledger.holdings(hh)},
                 "online": bool(node and node.online(now)), "paused": bool(node and node.paused),
-                "status": node.status if node else {}}
+                "status": self._city_status(node, c.id)}
+
+    @staticmethod
+    def _city_status(node: NodeInfo | None, city_id: str) -> dict[str, Any]:
+        """Ein Stadt-Knoten kann mehrere Städte betreuen und meldet sie unter status.cities.<id>."""
+        status = node.status if node else {}
+        mine = (status.get("cities") or {}).get(city_id)
+        return {**{k: v for k, v in status.items() if k != "cities"}, **mine} if mine else status
 
     def snapshot(self) -> dict[str, Any]:
         now = time.time()

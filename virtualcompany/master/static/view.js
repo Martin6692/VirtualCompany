@@ -18,6 +18,25 @@
       </div>`).join("");
   }
 
+  // Anzeige in Prozent (0-100); bei "invert" ist ein hoher Wert schlecht (z. B. Hunger)
+  function meter(label, pct, text, invert) {
+    const p = Math.max(0, Math.min(100, pct));
+    const cls = invert ? (p > 70 ? "bad" : p > 45 ? "warn" : "") : (p < 30 ? "bad" : p < 55 ? "warn" : "");
+    return `
+      <div class="bar-row">
+        <span class="bar-label">${VC.esc(label)}</span>
+        <div class="bar ${cls}"><span style="width:${p}%"></span></div>
+        <span class="bar-value">${VC.esc(text)}</span>
+      </div>`;
+  }
+
+  const NEED_NAMES = { hunger: "Hunger", energie: "Energiebedarf", freizeit: "Freizeitwunsch", kleidung: "Kleidungsbedarf" };
+
+  function insight(show, label, html) {
+    $("insight-card").hidden = !show;
+    if (show) { $("insight-label").textContent = label; $("insight").innerHTML = html; }
+  }
+
   function list(items, empty) {
     return items.length ? items.map((t) => `<li>${VC.esc(t)}</li>`).join("") : `<li class="muted">${empty}</li>`;
   }
@@ -38,13 +57,36 @@
       $("holdings").innerHTML = bars(e.holdings, v.goods);
       $("people-label").textContent = "Mitarbeiter";
       $("people").innerHTML = list(e.agents || [], "noch niemand angemeldet");
+      const st = e.status || {};
+      let rows = meter("Auslastung", (st.utilization || 0) * 100, `${Math.round((st.utilization || 0) * 100)} %`, false);
+      for (const [g, ratio] of Object.entries(st.sell_through || {})) {
+        rows += meter(`Absatz ${v.goods[g] ? v.goods[g].name : g}`, ratio * 100, `${Math.round(ratio * 100)} %`, false);
+      }
+      if (st.profit_day !== undefined) {
+        rows += `<p class="muted">Gewinn der letzten 24 Ticks: ${VC.money(st.profit_day, v.currency)}` +
+          (st.brain ? ` · Chef denkt mit: ${VC.esc(st.brain)}` : "") + `</p>`;
+      }
+      insight(true, "Geschäftslage", rows);
     } else {
       $("money-label").textContent = "Geld der Haushalte";
       $("balance").textContent = VC.money(e.households.balance, v.currency);
       $("balance-sub").textContent = `Stadtkasse: ${VC.money(e.treasury, v.currency)}`;
       $("holdings").innerHTML = bars(e.households.holdings, v.goods);
       $("people-label").textContent = "Bürger";
-      $("people").innerHTML = `<li><span class="big">${VC.num(e.citizens)}</span> Bürger</li>`;
+      const st = e.status || {};
+      const stats = st.stats;
+      $("people").innerHTML = `<li><span class="big">${VC.num(e.citizens)}</span> Bürger` +
+        (stats ? `, davon <span class="big">${VC.num(stats.employed)}</span> in Arbeit` : "") + `</li>`;
+      if (stats) {
+        let rows = meter("Stimmung", stats.mood, `${Math.round(stats.mood)} von 100`, false);
+        for (const [n, lvl] of Object.entries(stats.needs || {})) {
+          rows += meter(NEED_NAMES[n] || n, lvl, `${Math.round(lvl)} %`, true);
+        }
+        if (stats.desperate) rows += `<p class="muted">${VC.num(stats.desperate)} Bürger leiden große Not</p>`;
+        insight(true, "Wie geht es den Bürgern?", rows);
+      } else {
+        insight(false);
+      }
     }
 
     $("tasks").innerHTML = list((e.status && e.status.tasks) || [], "keine Meldung");
@@ -53,5 +95,8 @@
       `<li class="muted">noch nichts</li>`;
   }
 
-  VC.every(1000, refresh, (e) => document.body.classList.toggle("offline", !!e));
+  VC.every(1000, refresh, (e) => {
+    if (e) console.error("Aktualisierung fehlgeschlagen:", e);
+    document.body.classList.toggle("offline", !!e);
+  });
 })();
