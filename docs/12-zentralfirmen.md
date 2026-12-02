@@ -6,7 +6,8 @@ Code: `virtualcompany/master/central.py`. Ziel siehe [05-grundidee.md](05-grundi
 Zehn Firmen leben im Master (kein eigener PC, keine Arbeiter, nur ein Regel-Chef): O³ (Internet/Telefon), Deutsche Rost, Harz-IV-Bank, Tageshau, Antenne Lindenfeld, Finanzamt Steuer-Schlau, Gericht Recht & Ordnung, Deutsche Bummelbahn, Großmarkt Alles-Muss-Raus, Versicherung Sicher-ist-Sicher.
 
 - Jede hat ein **Ledger-Konto** `central:<id>` (Art `central`) mit Startkapital von der Zentralbank.
-- **Einnahmen:** täglich (alle 24 Ticks) zahlt der Staat jeder Firma ihre Dienstleistungsgebühr (`central_fee`). Geld entsteht nicht aus dem Nichts, die Ledger-Prüfung bleibt grün.
+- **Einnahmen:** täglich (alle 24 Ticks) bekommt jede Firma ihre Dienstleistungsgebühr (`central_fee`). Die Gebühr kommt aus dem Kreislauf (`fee_source = "cities"`, Standard): zuerst aus einem positiven Staatskonto (Investitionen und Gerichtskosten der Firmen), den Rest tragen die Stadtkassen nach Einwohnern, je Stadt höchstens `fee_cap` (5 %) der Kasse und Tag. Mit `fee_source = "state"` schöpft der Staat das Geld wie früher (Geldschöpfung, Staat wird negativ).
+- **Rückfluss:** Geld bleibt nicht auf den Zentralkonten liegen. Jede Zentralfirma zahlt täglich `wage_share` (70 %) ihrer Einnahmen als **Löhne** an die Haushaltskonten der Städte (nach Einwohnerzahl, je Stadt **eine Sammelüberweisung**, nicht je Bürger; die Stadt-Engine verteilt den Eingang an ihre Bürger) und schüttet `dividend_share` (2 % pro Tag) des Kontostands über der Reserve (`reserve_days` = 30 Tagesgebühren) als **Bonus/Dividende** an die Haushalte aus. Von beidem geht die Lohnsteuer (`income_tax`) an die Stadtkasse (über das Finanzamt, das Finanzamt selbst direkt). Ergebnis: Realgeld plus Zentralkonten bleibt über Monate konstant (`tests/test_central_flow.py`, Messung in [Balance](14-balance.md)); Buchungsarten `central_fee`, `central_wage`, `central_dividend`, `central_tax`; Summen in `GET /api/central` unter `flows`.
 - **Regel-Chef** (`RuleChef`): passt die Gebühr nach Regeln an (knappe Kasse +5 %, volle Kasse -5 %, Grenzen 50..200 % des Basiswerts) und formuliert Meldungen. Optional `llm=callable(prompt)->str`; bei Fehler oder leerer Antwort greifen die Regeln.
 - **Zuordnung bestehender Funktionen (schrittweise):** Das Finanzamt führt Statistik über die Lohnsteuer (Buchungen `tax`, weiterhin direkt an die Städte; Verhalten unverändert). Das Bürgergeld wird weiter in den Stadt-Clients berechnet; die Harz-IV-Bank hat Konto und Gebühr, die Auszahlung wandert in einem späteren Schritt über ihr Konto.
 
@@ -20,6 +21,11 @@ Zehn Firmen leben im Master (kein eigener PC, keine Arbeiter, nur ein Regel-Chef
 [central]
 enabled = true       # false: keine Zentralfirmen-Ereignisse
 event_minutes = 40   # Echtminuten zwischen zwei Ereignissen
+wage_share = 0.7      # Anteil der Tageseinnahmen, der als Löhne an die Städte geht
+reserve_days = 30     # Reserve in Tagesgebühren; nur was darüber liegt, wird ausgeschüttet
+dividend_share = 0.02 # Anteil des Überschusses über der Reserve, der täglich ausgeschüttet wird
+fee_source = "cities" # "cities": Gebühr aus dem Kreislauf, "state": Staat schöpft Geld
+fee_cap = 0.05        # höchstens dieser Anteil einer Stadtkasse pro Tag als Gebühr
 ```
 
 ## Anzeige
