@@ -48,7 +48,7 @@ Keine Wasser-/Müllversorgung, dafür **Ereignisse**: etwa **alle 40 Minuten** p
 **Weitere Festlegungen zum Lebenszyklus:**
 - **Beim Start wartet die Welt**, bis Martin in der Leitstelle **„Start“** drückt. Rollen, die dann noch fehlen, pausieren, bis ihr Client kommt.
 - **KI-Modelle:** Die Festplatte der Clients darf frei genutzt werden (dort liegt nichts Eigenes). Das Modell wird vom Master geholt und am Ende **mit allem anderen restlos gelöscht**.
-- **Wenn sich ein Client nicht mehr beim Master meldet**, zeigt der Master eine **Warnung im Admin-Dashboard**. (Was die anderen Clients dabei tun, ist noch zu klären, siehe Offene Punkte.)
+- **Im laufenden Spiel** pausiert nur die Rolle eines ausgefallenen Clients. **Beim geplanten Beenden** sichern, löschen und fahren alle Clients herunter, die antworten; wer nicht antwortet, erscheint als **Warnung im Admin-Dashboard**. Der letzte 10-Minuten-Stand bleibt auf dem Master.
 
 ### Daten und Speicher
 - **Gedächtnis, Lebenslauf und Konten liegen dauerhaft auf dem Master (Datenbank).** Clients arbeiten mit einer Kopie im Arbeitsspeicher und schreiben zurück; ein Client-Neustart verliert nichts.
@@ -101,7 +101,6 @@ Geklärt, noch nicht gebaut:
 5. **Tägliche Sicherung und Savegames** in der Leitstelle.
 
 ## Offene Punkte
-- **Verlust eines Clients:** Löschen und Herunterfahren aller Clients, sobald sich einer nicht mehr meldet, widerspricht der Festlegung „die Welt dort pausiert“. Muss geklärt werden.
 - Welches Sprachmodell (nach der Hardware-Messung).
 - Bürgerzahl je Stadt (nach der Hardware-Messung).
 - Wie lange darf ein pausierter Client fehlen, bevor Gericht/Zentralbank reagieren?
