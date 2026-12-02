@@ -127,6 +127,30 @@ class CityNode(NodeBase):
         st.firm_ctx = {f: {"name": e.firm_name(f), "boss": f"der Chef von {e.firm_name(f)}",
                            "wage": sum(w) / len(w) if w else 0, "hiring": True} for f, w in wages.items()}
 
+    # --- Zentralbank: Bürgerkredite --------------------------------------------
+    def request_credit(self, city_id: str, cid: int, amount: int, term_days: int = 14, purpose: str = "") -> None:
+        """Ein Bürger beantragt einen Kredit. Bei Zusage landet das Geld in seiner Börse
+        (das Haushaltskonto hat der Master schon aufgefüllt)."""
+        st = self.cities.get(city_id)
+        c = st.engine.by_id(cid) if st else None
+        if c is None:
+            return
+
+        def done(res: dict[str, Any]) -> None:
+            if res.get("approved"):
+                c.cash += int(res["amount"])
+        self.send(m.T_APPLY_CREDIT, {"kind": "buerger", "city": city_id, "cid": cid, "amount": int(amount),
+                                     "term_days": term_days, "purpose": purpose, "wealth": c.cash}, on_result=done)
+
+    def on_credit_result(self, data: dict[str, Any]) -> None:
+        """Raten werden vom Master vom Haushaltskonto eingezogen; hier folgt die Börse des Bürgers."""
+        if data.get("kind") != "buerger":
+            return
+        st = self.cities.get(str(data.get("city", "")))
+        c = st.engine.by_id(int(data.get("cid", -1))) if st else None
+        if c is not None and data.get("event") in ("installment", "paid_off"):
+            c.cash = max(0, c.cash - int(data.get("amount", 0)))
+
     # --- Kontenmeldung: die eigentliche Arbeit ---------------------------------
     def on_accounts(self, accounts: dict[str, dict[str, Any]]) -> None:
         status: dict[str, Any] = {"cities": {}, "tasks": [], "citizens": 0}

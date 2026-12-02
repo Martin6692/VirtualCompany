@@ -33,6 +33,7 @@
     <button class="tab" role="tab" id="tab-firmen" aria-controls="panel-firmen" data-tab="firmen">Firmen und Städte</button>
     <button class="tab" role="tab" id="tab-markt" aria-controls="panel-markt" data-tab="markt">Markt</button>
     <button class="tab" role="tab" id="tab-arbeit" aria-controls="panel-arbeit" data-tab="arbeit">Arbeitsmarkt</button>
+    <button class="tab" role="tab" id="tab-bank" aria-controls="panel-bank" data-tab="bank">Bank</button>
     <button class="tab" role="tab" id="tab-ereignisse" aria-controls="panel-ereignisse" data-tab="ereignisse">Ereignisse</button>
     <button class="tab" role="tab" id="tab-zentral" aria-controls="panel-zentral" data-tab="zentral">Zentralfirmen</button>
     <button class="tab" role="tab" id="tab-spielstaende" aria-controls="panel-spielstaende" data-tab="spielstaende">Spielstände</button>
@@ -148,6 +149,49 @@
       <section class="card"><h2>Zentralfirmen</h2><div id="central"></div></section>
     </div>
 
+    <!-- Bank -->
+    <div class="panel" role="tabpanel" id="panel-bank" aria-labelledby="tab-bank" tabindex="-1" hidden>
+      <div class="kpis" id="bank-kpis"></div>
+      <div class="grid">
+        <section class="card" aria-labelledby="h-bank-chef">
+          <h2 id="h-bank-chef">Bankchef</h2>
+          <div id="bank-chef"></div>
+        </section>
+        <section class="card" aria-labelledby="h-bank-ctl">
+          <h2 id="h-bank-ctl">Eingriff</h2>
+          <form id="bank-rate-form" class="row">
+            <label class="field grow">Leitzins in % pro Weltjahr
+              <input id="bank-rate" inputmode="decimal" placeholder="z. B. 3,5" required></label>
+            <button type="submit" class="btn primary">Setzen</button>
+            <button type="button" class="btn" data-bank="release" title="Der Bankchef entscheidet wieder">Freigeben</button>
+          </form>
+          <form id="bank-block-form" class="row" style="margin-top:.7rem">
+            <label class="field grow">Kreditnehmer (Konto, z. B. firma-1)
+              <input id="bank-who" maxlength="80" required></label>
+            <select id="bank-who-on" aria-label="Aktion"><option value="1">sperren</option><option value="0">freigeben</option></select>
+            <button type="submit" class="btn">Übernehmen</button>
+          </form>
+          <p style="margin-top:.7rem"><button type="button" class="btn danger" id="bank-freeze" data-bank="freeze">Alle neuen Kredite sperren</button></p>
+        </section>
+        <section class="card" aria-labelledby="h-bank-sheet">
+          <h2 id="h-bank-sheet">Bilanz</h2>
+          <div id="bank-sheet"></div>
+        </section>
+        <section class="card" aria-labelledby="h-bank-sav">
+          <h2 id="h-bank-sav">Sparkonten</h2>
+          <div id="bank-savings"></div>
+        </section>
+      </div>
+      <section class="card" aria-labelledby="h-bank-loans">
+        <h2 id="h-bank-loans">Kredite</h2>
+        <div class="table-wrap" id="bank-loans"></div>
+      </section>
+      <section class="card" aria-labelledby="h-bank-ins">
+        <h2 id="h-bank-ins">Insolvenzmeldungen</h2>
+        <div id="bank-insolv"></div>
+      </section>
+    </div>
+
     <!-- Ereignisse -->
     <div class="panel" role="tabpanel" id="panel-ereignisse" aria-labelledby="tab-ereignisse" tabindex="-1" hidden>
       <div class="grid">
@@ -218,6 +262,7 @@
   </main>
 
   <script src="{{ url_for('static', filename='common.js') }}"></script>
+  <script src="{{ url_for('static', filename='bank.js') }}"></script>
   <script src="{{ url_for('static', filename='dashboard.js') }}"></script>
 </body>
 </html>

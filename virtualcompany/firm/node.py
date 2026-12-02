@@ -28,6 +28,8 @@ from virtualcompany.nodes.base import NodeBase, eur
 log = logging.getLogger(__name__)
 
 REVIEW_EVERY = 24
+CREDIT_COOLDOWN = 48          # Ticks zwischen zwei Kreditanträgen
+CREDIT_MIN = 1000             # kleinere Lücken (Cent) sind keinen Antrag wert
 EMA = 1 / 24
 PRICE_UP, PRICE_DOWN = 1.03, 0.96
 
@@ -67,6 +69,8 @@ class FirmNode(NodeBase):
         self._review_result: Review | None = None
         self._review_thread: threading.Thread | None = None
         self.last_plan_notes: list[str] = []
+        self.loans: dict[int, int] = {}          # Kredit-Nr. -> Restschuld (Cent), aus den Meldungen der Zentralbank
+        self._next_credit = 0
 
     # --- Start / Stop ----------------------------------------------------------
     def agent_names(self) -> list[str]:
@@ -223,6 +227,7 @@ class FirmNode(NodeBase):
             self._place_sells(expected, allowed, capacity, trader)
 
         self._manage_labor(acc, capacity, plan, allowed)
+        self._maybe_apply_credit(acc, reserved_buy)
         if tick % REVIEW_EVERY == 0:
             self._pay_profit_tax(acc, reserved_buy)
         if tick % REVIEW_EVERY == 0:
@@ -338,10 +343,58 @@ class FirmNode(NodeBase):
         self.send(m.T_JOBS, {"account": self.firm.id, "slots": self.target_units * self.wpl,
                              "wage": self.wage_worker})
 
+    # --- Kredit der Zentralbank --------------------------------------------------
+    @property
+    def loan_debt(self) -> int:
+        return sum(self.loans.values())
+
+    def _maybe_apply_credit(self, acc: dict[str, Any], reserved_buy: int) -> None:
+        """Fehlt die Liquidität für zwei Tageslöhne plus geplante Einkäufe, beantragt der Chef einen Kredit
+        (höchstens alle CREDIT_COOLDOWN Ticks). Die Zentralbank entscheidet nach Bonität."""
+        if self.tick < self._next_credit:
+            return
+        employees = int((acc.get("labor") or {}).get("employees", 0))
+        need = employees * self.wage_worker * REVIEW_EVERY * 2 + reserved_buy
+        short = need - int(acc["balance"])
+        if short < CREDIT_MIN:
+            return
+        self._next_credit = self.tick + CREDIT_COOLDOWN
+        amount = int(short * 1.5)
+        self.send(m.T_APPLY_CREDIT, {"kind": "firma", "account": self.firm.id, "amount": amount, "term_days": 14,
+                                     "purpose": "Liquidität (Löhne und Einkäufe)"}, on_result=self._credit_answer)
+        self.log(f"Liquidität fehlt ({eur(short)}), beantrage Kredit über {eur(amount)}", agent="chef")
+
+    def _credit_answer(self, res: dict[str, Any]) -> None:
+        if res.get("approved"):
+            loan = res["loan"]
+            self.loans[int(loan["id"])] = int(loan["outstanding"])
+            self.idea_spend -= int(res["amount"])       # Kreditgeld ist kein Gewinn (siehe _profit_day)
+            self.memory.lesson(f"Kredit #{loan['id']} über {eur(res['amount'])} zu {res['rate']:.2%} bekommen",
+                               self.tick)
+            self.log(f"Kredit genehmigt: {eur(res['amount'])} zu {res['rate']:.2%}, Rate {eur(res['installment'])} "
+                     f"täglich", agent="chef")
+        else:
+            self.memory.lesson(f"Kredit abgelehnt: {res.get('reason', res.get('error', '?'))}", self.tick)
+            self.log(f"Kredit abgelehnt: {res.get('reason', res.get('error', '?'))}", agent="chef")
+
+    def on_credit_result(self, data: dict[str, Any]) -> None:
+        ev, lid = data.get("event"), int(data.get("loan", 0))
+        if ev in ("installment", "paid_off"):
+            self.idea_spend += int(data.get("principal", 0))   # Tilgung ist kein Verlust
+            if ev == "paid_off":
+                self.loans.pop(lid, None)
+            else:
+                self.loans[lid] = int(data.get("outstanding", 0))
+        elif ev == "reminder":
+            self.log(f"Mahnung {data.get('level')} der Zentralbank zu Kredit #{lid}", agent="chef", level="warning")
+        elif ev == "insolvency":
+            self.loans.pop(lid, None)
+            self.log(f"Insolvenzmeldung der Zentralbank zu Kredit #{lid}", agent="chef", level="error")
+
     def _pay_profit_tax(self, acc: dict[str, Any], reserved_buy: int) -> None:
         """Täglich ein Anteil des Überschusses über dem Startkapital an die Stadtkassen."""
         cities = self.config.cities
-        excess = acc["balance"] - reserved_buy - max(self.firm.start_capital, 1)
+        excess = acc["balance"] - reserved_buy - self.loan_debt - max(self.firm.start_capital, 1)
         tax = int(excess * self.config.profit_tax)
         if not cities or tax <= 0:
             return

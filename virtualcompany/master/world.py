@@ -26,6 +26,7 @@ from typing import Any
 
 from virtualcompany.common import messages as m
 from virtualcompany.common.config import Config
+from virtualcompany.master.bank import Bank
 from virtualcompany.master.broker import Broker
 from virtualcompany.master.events import EventManager
 from virtualcompany.master.history import History
@@ -77,6 +78,7 @@ class World:
         self.events = events
         self.logs = logs
         self.labor = labor or LaborMarket(ledger, config, production)
+        self.bank = Bank(self)                 # Zentralbank: Leitzins, Kredite, Sparkonten
 
         self.tick = int(ledger.get_meta("tick", "0") or 0)
         self.running = False
@@ -120,6 +122,7 @@ class World:
                 if led.ensure_account(hh, f"{c.name} (Haushalte)", "households", tick=self.tick) \
                         and c.households_capital > 0:
                     led.transfer(SYSTEM_BANK, hh, c.households_capital, "start_capital", "Ersparnisse", self.tick)
+            self.bank.setup()
             self.invariant_problems = led.check_invariants()
         self.broker.subscribe(m.CH_INBOX, self._on_message)
         self.logs.add("master", f"Welt bereit bei Tick {self.tick}: {len(self.config.firms)} Firma(en), "
@@ -152,6 +155,7 @@ class World:
             tick = self.tick
             result = self.market.clear(tick)
             payroll = self.labor.step(tick)
+            bank_out = self.bank.step(tick)
             ended = self.events.expire(tick)
             self.history.record(self, tick, result.trades)
             self.ledger.set_meta("tick", str(tick))
@@ -169,6 +173,7 @@ class World:
             self.central.step(tick)               # Zentralfirmen: Tagesgebühren, Ereignis-Takt
         self._notify_clearing(result, tick)
         self._notify_payroll(payroll, tick)
+        self.bank.publish(bank_out, tick)
         self.broker.publish(m.CH_TICK, m.make_message(m.T_TICK, "master", tick_data, tick))
         self._publish_accounts(tick)
         return tick
@@ -502,6 +507,8 @@ class World:
         if typ == m.T_GOSSIP:
             self._forward_gossip(node, data)
             return None
+        if typ in (m.T_APPLY_CREDIT, m.T_SAVINGS):
+            return self.bank.handle(node, typ, data, tick)
         if typ == m.T_IDEA:
             acc = self._own(node, data["account"])
             res = self.ideas.review(acc, data, tick)
@@ -590,6 +597,7 @@ class World:
                 "firms": [self._firm_view(f, now) for f in self.config.firms],
                 "cities": [self._city_view(c, now) for c in self.config.cities],
                 "labor": self.labor.summary(),
+                "bank": self.bank.summary(),
                 "machines": self.machine_list(now),
                 "free_slots": [n for n, _ in self.slots() if n not in self.assignments().values()],
                 "money": {"system": system, "circulation": circulation,
