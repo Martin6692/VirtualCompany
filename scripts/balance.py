@@ -65,6 +65,12 @@ def collect(world, nodes, config) -> dict[str, Any]:
         "haushalte": sum(world.ledger.balance(c.id + ":haushalte") for c in config.cities),
         "stadtkassen": sum(world.ledger.balance(c.id) for c in config.cities),
         "zentral": sum(a["balance"] for a in world.ledger.accounts() if a["kind"] == "central"),
+        "staat": world.ledger.balance("system:staat"),
+        "stellen": sum(o.slots for o in world.labor.openings.values()),
+        "beschaeftigte": len(world.labor.contracts),
+        "kapazitaet": sum(world.production.facility_capacity(f) for f in firm_ids),
+        "firmenkredite": sum(1 for ln in world.bank.loans.values() if ln.borrower in firm_ids)
+        if hasattr(world.bank, "loans") and isinstance(world.bank.loans, dict) else 0,
     }
 
 
@@ -131,7 +137,7 @@ def verdicts(rows: list[dict[str, Any]], problems: list[str]) -> list[str]:
 
 def table(rows: list[dict[str, Any]], goods: list[str], markdown: bool) -> str:
     head = ["Tag", "Einw.", "Stimmung", "Arbeitsl.", "Firmen € Summe", "Firmen € min", "Zins", "Kredite €",
-            "Ausf.", "Insolv.", "Neugr.", "frei", "Real €", "Zentral €", "Ledger"] + [f"{g[:7]} x" for g in goods]
+            "Ausf.", "Insolv.", "Neugr.", "frei", "Real €", "Zentral €", "Ledger", "Kap.", "Stellen", "Firmenkr."] + [f"{g[:7]} x" for g in goods]
     lines = []
     for r in rows:
         lines.append([str(r["tag"]), str(r["bevoelkerung"]), f"{r['stimmung']:.1f}", f"{r['arbeitslos']:.0%}",
@@ -139,7 +145,8 @@ def table(rows: list[dict[str, Any]], goods: list[str], markdown: bool) -> str:
                       f"{r['kredite'] / 100:,.0f}", str(r["ausfaelle"]), str(r["insolvenzen"]), str(r["gruendungen"]),
                       str(r["freie_plaetze"]),
                       f"{(r['firmen_summe'] + r['haushalte'] + r['stadtkassen']) / 100:,.0f}",
-                      f"{r['zentral'] / 100:,.0f}", str(r["ledger"])] +
+                      f"{r['zentral'] / 100:,.0f}", str(r["ledger"]), str(r["kapazitaet"]), str(r["stellen"]),
+                      str(r["firmenkredite"])] +
                      [f"{r['preis_rel'].get(g, 0):.2f}" for g in goods])
     if markdown:
         out = ["| " + " | ".join(head) + " |", "|" + "|".join("---" for _ in head) + "|"]

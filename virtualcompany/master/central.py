@@ -153,9 +153,18 @@ class Central:
     def __init__(self, ledger: Ledger, events, cities: list[str], households: dict[str, str],
                  enabled: bool = True, event_minutes: float = 40.0, llm: LLM | None = None,
                  seed: int | None = None, clock: Callable[[], float] = time.monotonic,
-                 trigger: Callable[[str], dict[str, Any]] | None = None):
+                 trigger: Callable[[str], dict[str, Any]] | None = None,
+                 wage_share: float = 0.7, reserve_days: float = 30.0, dividend_share: float = 0.1,
+                 fee_source: str = "cities", fee_cap: float = 0.05, income_tax: float = 0.0,
+                 population: Callable[[], dict[str, int]] | None = None):
         """`events` ist der EventManager, `households` Stadt -> Haushaltskonto.
-        `trigger(kind)` löst ein Ereignis über die Welt aus (Verteilung per event-Nachricht)."""
+        `trigger(kind)` löst ein Ereignis über die Welt aus (Verteilung per event-Nachricht).
+
+        Rückfluss (siehe docs/12): Die Tagesgebühr kommt aus dem Kreislauf (`fee_source` "cities": erst aus dem
+        Überschuss des Staatskontos, dann aus den Stadtkassen, je höchstens `fee_cap` der Kasse und Tag; "state":
+        der Staat schöpft das Geld wie früher). Die Zentralfirma zahlt `wage_share` der Einnahmen als Löhne an die
+        Haushaltskonten der Städte (nach Einwohnern, je Stadt eine Sammelüberweisung, abzüglich Lohnsteuer an die
+        Stadtkasse) und schüttet täglich `dividend_share` des Kontostands über `reserve_days` Tagesgebühren aus."""
         self.ledger = ledger
         self.events = events
         self.cities = cities
@@ -164,6 +173,15 @@ class Central:
         self.event_minutes = max(0.0, float(event_minutes))
         self.clock = clock
         self.trigger = trigger
+        self.wage_share = max(0.0, min(1.0, float(wage_share)))
+        self.reserve_days = max(0.0, float(reserve_days))
+        self.dividend_share = max(0.0, min(1.0, float(dividend_share)))
+        self.fee_source = fee_source
+        self.fee_cap = max(0.0, min(1.0, float(fee_cap)))
+        self.income_tax = max(0.0, min(1.0, float(income_tax)))
+        self.population = population
+        self.flows = {"fees_from_state": 0, "fees_from_cities": 0, "fees_created": 0, "wages": 0,
+                      "dividends": 0, "tax": 0}
         self.rng = random.Random(seed)
         self.firms: dict[str, CentralFirm] = {s.id: CentralFirm(s, RuleChef(s, llm), s.fee) for s in CENTRAL_SPECS}
         self.log: list[dict[str, Any]] = []
@@ -243,15 +261,86 @@ class Central:
         for f in self.firms.values():
             f.fee = f.chef.decide_fee(f.fee, self.ledger.balance(f.account))
             try:
-                self.ledger.transfer(SYSTEM_STATE, f.account, f.fee, "central_fee",
-                                     f"{f.spec.service}: Tagesgebühr", tick)
-                f.revenue += f.fee
+                got = self._collect_fee(f, tick)
+                f.revenue += got
+                self._pay_wages(f, got, tick)
+                self._pay_dividend(f, tick)
             except LedgerError:
-                log.exception("Gebühr für %s nicht gebucht", f.spec.id)
+                log.exception("Tagesabschluss für %s nicht gebucht", f.spec.id)
         fa = self.firms["finanzamt"]
         fa.stats["verwaltete_steuern"] = fa.stats.get("verwaltete_steuern", 0) + taxes
         self.mood_history.append(self.mood(tick))
         del self.mood_history[:-100]
+
+    # --- Rückfluss: Gebühr, Löhne, Ausschüttung ----------------------------------------
+    def _shares(self, amount: int) -> dict[str, int]:
+        """Betrag auf die Städte nach Einwohnern verteilen (Summe stimmt exakt)."""
+        ids = sorted(self.households)
+        if not ids or amount <= 0:
+            return {}
+        pop = self.population() if self.population else {}
+        w = {c: max(0, int(pop.get(c, 0))) for c in ids}
+        if sum(w.values()) <= 0:
+            w = {c: 1 for c in ids}
+        total, out, rest = sum(w.values()), {}, amount
+        for i, c in enumerate(ids):
+            out[c] = rest if i == len(ids) - 1 else int(amount * w[c] / total)
+            rest -= out[c]
+        return out
+
+    def _collect_fee(self, f: CentralFirm, tick: int) -> int:
+        """Tagesgebühr einnehmen. Gibt die tatsächlich gebuchte Summe zurück."""
+        memo = f"{f.spec.service}: Tagesgebühr"
+        if self.fee_source == "state" or not self.households:
+            self.ledger.transfer(SYSTEM_STATE, f.account, f.fee, "central_fee", memo, tick)
+            self.flows["fees_created"] += f.fee
+            return f.fee
+        got, want = 0, f.fee
+        avail = max(0, self.ledger.balance(SYSTEM_STATE))    # Einnahmen des Staats (Investitionen, Gerichtskosten)
+        take = min(want, avail)
+        if take > 0:
+            self.ledger.transfer(SYSTEM_STATE, f.account, take, "central_fee", memo, tick)
+            got += take
+            self.flows["fees_from_state"] += take
+        for city, share in self._shares(want - got).items():
+            amount = min(share, int(self.ledger.balance(city) * self.fee_cap))
+            if amount > 0:
+                self.ledger.transfer(city, f.account, amount, "central_fee", memo, tick)
+                got += amount
+                self.flows["fees_from_cities"] += amount
+        return got
+
+    def _pay_out(self, f: CentralFirm, amount: int, kind: str, memo: str, tick: int) -> int:
+        """Betrag als Sammelüberweisung je Stadt an das Haushaltskonto (Lohnsteuer geht an die Stadtkasse)."""
+        paid = 0
+        for city, share in self._shares(min(amount, max(0, self.ledger.balance(f.account)))).items():
+            tax = int(share * self.income_tax)
+            if tax > 0:
+                self.route_tax(f.account, city, tax, tick, f"Lohnsteuer {f.spec.name}")
+                self.flows["tax"] += tax
+            if share - tax > 0:
+                self.ledger.transfer(f.account, self.households[city], share - tax, kind, memo, tick)
+            paid += share
+        return paid
+
+    def _pay_wages(self, f: CentralFirm, income: int, tick: int) -> None:
+        wage = int(income * self.wage_share)
+        if wage > 0 and self.households:
+            paid = self._pay_out(f, wage, "central_wage", f"Löhne {f.spec.name}", tick)
+            f.paid_out += paid
+            f.stats["loehne"] = f.stats.get("loehne", 0) + paid
+            self.flows["wages"] += paid
+
+    def _pay_dividend(self, f: CentralFirm, tick: int) -> None:
+        if self.dividend_share <= 0 or not self.households:
+            return
+        surplus = self.ledger.balance(f.account) - int(self.reserve_days * f.fee)
+        amount = int(surplus * self.dividend_share)
+        if amount > 0:
+            paid = self._pay_out(f, amount, "central_dividend", f"Bonus {f.spec.name}", tick)
+            f.paid_out += paid
+            f.stats["dividende"] = f.stats.get("dividende", 0) + paid
+            self.flows["dividends"] += paid
 
     def _tax_since_last(self) -> int:
         """Finanzamt: Summe der seit dem letzten Mal gebuchten Steuern (Lohnsteuer läuft weiter an die Städte)."""
@@ -296,5 +385,5 @@ class Central:
                 remaining = max(0, round(self._next_at - self.clock()))
             return {"enabled": self.enabled, "event_minutes": self.event_minutes,
                     "next_event_in_s": remaining, "mood": self.mood(tick),
-                    "mood_history": list(self.mood_history[-24:]), "firms": firms,
+                    "mood_history": list(self.mood_history[-24:]), "firms": firms, "flows": dict(self.flows),
                     "log": list(self.log[-10:][::-1])}

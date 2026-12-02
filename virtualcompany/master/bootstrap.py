@@ -36,7 +36,11 @@ def build_world(config: Config, db_path: str | None = None, broker: Broker | Non
     central = Central(ledger, events, [c.id for c in config.cities],
                       {c.id: c.households_account for c in config.cities},
                       enabled=config.central_enabled, event_minutes=config.central_event_minutes,
-                      trigger=lambda kind: world.trigger_event(kind))
+                      trigger=lambda kind: world.trigger_event(kind),
+                      wage_share=config.central_wage_share, reserve_days=config.central_reserve_days,
+                      dividend_share=config.central_dividend_share, fee_source=config.central_fee_source,
+                      fee_cap=config.central_fee_cap, income_tax=config.income_tax,
+                      population=lambda: _populations(world, config))
     central.setup(world.tick)
     world.central = central
     if central.enabled:                        # Lohnsteuer läuft über das Finanzamt (ohne Änderung der Beträge)
@@ -51,6 +55,15 @@ def build_world(config: Config, db_path: str | None = None, broker: Broker | Non
     world.insolvency = Insolvency(world)
     world.insolvency.restore()
     return world
+
+
+def _populations(world: World, config: Config) -> dict[str, int]:
+    """Einwohner je Stadt laut Meldung des Stadt-Knotens (Rückfall: Startzahl aus der Konfiguration)."""
+    out = {}
+    for c in config.cities:
+        n = world._city_status(world.nodes.get(c.node), c.id).get("citizens")
+        out[c.id] = int(n) if isinstance(n, (int, float)) and n > 0 else c.citizens
+    return out
 
 
 def _announce_catalog(world: World, goods, recipes) -> None:
