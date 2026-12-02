@@ -23,6 +23,15 @@ path = "data/runtime/welt.sqlite"    # --db bzw. VC_DB haben Vorrang
 host = "0.0.0.0"
 port = 8080
 
+# Denk-Planer (docs/07-denkplaner.md)
+[llm]
+model = "qwen2.5:3b"                 # gemeinsames Modell; Umgebungsvariable/Option VC_MODEL am Client hat Vorrang
+citizens_per_city = 0                # 0 = Werte aus [[city]]; sonst gilt dieser Wert für jede Stadt
+
+[think]
+budget_per_hour = 0                  # LLM-Entscheidungen je Weltstunde und PC; 0 = aus Messung ableiten
+minutes_per_world_hour = 1.0         # Echtminuten je Weltstunde
+
 # --- Güter -------------------------------------------------------------------
 # need: welches Bürger-Bedürfnis das Gut stillt (hunger, energie, freizeit, kleidung)
 

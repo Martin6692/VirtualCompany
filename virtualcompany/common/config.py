@@ -113,6 +113,11 @@ class Config:
     workers_per_labor: int = 3         # Beschäftigte je Arbeitseinheit pro Tick (Schichtbetrieb: 8 von 24 Stunden)
     raw_text: str = ""                  # Originaltext der Konfiguration (der Master gibt ihn an Clients weiter)
     profit_tax: float = 0.3            # Anteil des Überschusses über dem Startkapital, der täglich an die Städte geht
+    # Denk-Planer ([llm], [think]; siehe docs/07-denkplaner.md)
+    model: str = "qwen2.5:3b"          # gemeinsames Sprachmodell (Ollama-Name)
+    citizens_per_city: int = 0         # 0 = Wert aus [[city]] verwenden, sonst überall dieser Wert
+    think_budget_per_hour: int = 0     # LLM-Entscheidungen pro Weltstunde und PC; 0 = aus Messung ableiten
+    minutes_per_world_hour: float = 1.0  # Echtminuten je Weltstunde (Regler der Leitstelle)
 
 
 def _req(table: dict, key: str, ctx: str) -> Any:
@@ -253,6 +258,15 @@ def parse_config(raw: dict, source: Path | None = None) -> Config:
     if not 0 <= tax < 1 or not 0 <= benefit <= 1 or not 0 <= profit_tax <= 1:
         raise ConfigError("world: income_tax 0..<1, unemployment_benefit 0..1 und profit_tax 0..1 nötig")
 
+    llm_t, think_t = raw.get("llm", {}), raw.get("think", {})
+    citizens_per_city = int(llm_t.get("citizens_per_city", 0))
+    think_budget = int(think_t.get("budget_per_hour", 0))
+    min_per_hour = float(think_t.get("minutes_per_world_hour", 1.0))
+    if citizens_per_city < 0 or think_budget < 0 or min_per_hour <= 0:
+        raise ConfigError("llm/think: citizens_per_city >= 0, budget_per_hour >= 0, minutes_per_world_hour > 0 nötig")
+    if citizens_per_city:
+        cities = [replace(c, citizens=citizens_per_city) for c in cities]
+
     start = w.get("start_time", "2027-01-01T06:00:00")
     start_time = start if isinstance(start, datetime) else datetime.fromisoformat(str(start))
 
@@ -280,4 +294,8 @@ def parse_config(raw: dict, source: Path | None = None) -> Config:
         unemployment_benefit=benefit,
         profit_tax=profit_tax,
         workers_per_labor=max(1, int(w.get("workers_per_labor", 3))),
+        model=str(llm_t.get("model", "qwen2.5:3b")),
+        citizens_per_city=citizens_per_city,
+        think_budget_per_hour=think_budget,
+        minutes_per_world_hour=min_per_hour,
     )

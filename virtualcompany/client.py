@@ -49,8 +49,12 @@ def machine_id() -> str:
     return "pc-" + hashlib.sha1(raw.encode()).hexdigest()[:10]
 
 
-def hardware_info() -> dict[str, Any]:
-    """CPU, Kerne, Arbeitsspeicher, Grafikkarte: Grundlage der Hardware-Erfassung."""
+def hardware_info(model: str | None = None, ollama_url: str | None = None) -> dict[str, Any]:
+    """CPU, Kerne, Arbeitsspeicher, Grafikkarte: Grundlage der Hardware-Erfassung.
+
+    Mit ``model`` wird zusätzlich Token/s gegen Ollama gemessen (sonst Schätzung aus den Kernen);
+    ``ram_free_gb``, ``tokens_per_s`` und ``bench_source`` kommen aus common/bench.py.
+    """
     info: dict[str, Any] = {"os": platform.platform(), "cores": os.cpu_count() or 0}
     try:
         text = Path("/proc/cpuinfo").read_text()
@@ -73,6 +77,12 @@ def hardware_info() -> dict[str, Any]:
                 info["gpu"] = "; ".join(gpus)
         except (OSError, subprocess.SubprocessError):
             pass
+    try:
+        from virtualcompany.common.bench import DEFAULT_URL, run_bench
+        b = run_bench(model, ollama_url or DEFAULT_URL, fake=not model)
+        info.update(ram_free_gb=b["ram_free_gb"], tokens_per_s=b["tokens_per_s"], bench_source=b["source"])
+    except Exception:  # Messung ist nur ein Zusatz, nie ein Grund zum Abbruch
+        pass
     return info
 
 
@@ -191,7 +201,8 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as e:
         print(f"Keine Verbindung zum Master-Bus: {e}", file=sys.stderr)
         return 3
-    client = Client(broker, args.machine or machine_id(), args.model, args.ollama_url, args.memory_dir)
+    client = Client(broker, args.machine or machine_id(), args.model, args.ollama_url, args.memory_dir,
+                    hardware=hardware_info(args.model, args.ollama_url))
     log.info("Rechner %s (%s) meldet sich beim Master", client.machine, client.hostname)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: client.stop())
