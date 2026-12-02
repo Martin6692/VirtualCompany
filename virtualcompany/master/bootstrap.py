@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from virtualcompany.common.config import Config
 from virtualcompany.master.broker import Broker, make_broker
+from virtualcompany.master.central import Central
 from virtualcompany.master.events import EventManager
 from virtualcompany.master.ideas import IdeaReviewer
 from virtualcompany.master.ledger import SYSTEM_STATE, Ledger
@@ -23,4 +24,10 @@ def build_world(config: Config, db_path: str | None = None, broker: Broker | Non
     events = EventManager(config.event_types, market, state_account=SYSTEM_STATE)
     world = World(config, ledger, broker, market, production, ideas, events, LogBuffer())
     world.setup()
+    central = Central(ledger, events, [c.id for c in config.cities],
+                      {c.id: c.households_account for c in config.cities},
+                      enabled=config.central_enabled, event_minutes=config.central_event_minutes,
+                      trigger=lambda kind: world.trigger_event(kind))
+    central.setup(world.tick)
+    world.central = central
     return world

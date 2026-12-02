@@ -118,6 +118,8 @@ class Config:
     citizens_per_city: int = 0         # 0 = Wert aus [[city]] verwenden, sonst überall dieser Wert
     think_budget_per_hour: int = 0     # LLM-Entscheidungen pro Weltstunde und PC; 0 = aus Messung ableiten
     minutes_per_world_hour: float = 1.0  # Echtminuten je Weltstunde (Regler der Leitstelle)
+    central_enabled: bool = True       # Zentralfirmen und Ereignis-Engine ([central] enabled)
+    central_event_minutes: float = 40.0  # echte Minuten zwischen zwei Zufallsereignissen ([central] event_minutes)
 
 
 def _req(table: dict, key: str, ctx: str) -> Any:
@@ -298,4 +300,6 @@ def parse_config(raw: dict, source: Path | None = None) -> Config:
         citizens_per_city=citizens_per_city,
         think_budget_per_hour=think_budget,
         minutes_per_world_hour=min_per_hour,
+        central_enabled=bool(raw.get("central", {}).get("enabled", True)),
+        central_event_minutes=float(raw.get("central", {}).get("event_minutes", 40.0)),
     )

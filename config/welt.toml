@@ -179,3 +179,8 @@ title = "Staatsauftrag"
 description = "Der Staat kauft eine große Menge Brot."
 duration = 24
 params = { effect = "state_order", good = "brot", qty = 200, limit = 300 }
+
+# --- Zentralfirmen und Ereignisse (Master) ------------------------------------
+[central]
+enabled = true          # false: keine Zentralfirmen-Ereignisse
+event_minutes = 40      # ungefähr alle so vielen ECHTEN Minuten passiert ein Ereignis

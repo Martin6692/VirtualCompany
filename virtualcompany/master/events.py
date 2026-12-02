@@ -79,6 +79,14 @@ class EventManager:
             self._active = [e for e in self._active if tick < e.end_tick]
             return ended
 
+    def register_type(self, et: EventType) -> None:
+        """Weiteren Ereignistyp bekannt machen (ohne bestehende zu überschreiben)."""
+        self.types.setdefault(et.id, et)
+
+    def mood(self, tick: int) -> int:
+        """Stimmung: Summe der `mood`-Werte aller aktiven Ereignisse (0 = neutral)."""
+        return int(sum(float(e.params.get("mood", 0)) for e in self.active(tick)))
+
     def demand_factors(self, tick: int, goods: list[str]) -> dict[str, float]:
         factors = {g: 1.0 for g in goods}
         for ev in self.active(tick):

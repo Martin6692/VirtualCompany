@@ -5,7 +5,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const esc = VC.esc;
-  const TABS = ["uebersicht", "rechner", "firmen", "markt", "arbeit", "ereignisse", "spielstaende", "warnungen", "logs"];
+  const TABS = ["uebersicht", "rechner", "firmen", "markt", "arbeit", "ereignisse", "zentral", "spielstaende", "warnungen", "logs"];
   const PHASES = { lobby: "Wartet auf Start", running: "Läuft", paused: "Pausiert", ending: "Wird beendet", ended: "Beendet" };
 
   let S = null;                // letzter Zustand
@@ -469,6 +469,19 @@
       || `<li class="empty">Noch keine Ereignisse.</li>`);
   }
 
+  // --- Zentralfirmen -----------------------------------------------------------------
+  async function renderCentral() {
+    let c;
+    try { c = await VC.getJSON("/api/central"); } catch (e) { VC.setHtml($("central"), na("Zentralfirmen")); return; }
+    if (!c.enabled) { VC.setHtml($("central"), `<p class="empty">Zentralfirmen sind ausgeschaltet.</p>`); return; }
+    const eur = (v) => (v / 100).toLocaleString("de-DE", { minimumFractionDigits: 2 }) + " €";
+    VC.setHtml($("central"), `<p class="muted small">Stimmung ${c.mood} · nächstes Ereignis in ca. ${c.next_event_in_s == null ? "?" : Math.round(c.next_event_in_s / 60)} min</p>
+      <table class="table stack-sm"><thead><tr><th>Firma</th><th>Dienst</th><th class="num">Kontostand</th><th class="num">Tagesgebühr</th><th class="num">Ereignisse</th><th>Letzte Meldung</th></tr></thead><tbody>` +
+      c.firms.map((f) => `<tr><td data-label="Firma">${esc(f.name)}</td><td data-label="Dienst">${esc(f.service)}</td>
+        <td class="num" data-label="Kontostand">${eur(f.balance)}</td><td class="num" data-label="Tagesgebühr">${eur(f.fee)}</td>
+        <td class="num" data-label="Ereignisse">${f.events}</td><td data-label="Letzte Meldung">${esc(f.last_news || "–")}</td></tr>`).join("") + `</tbody></table>`);
+  }
+
   // --- Spielstände ------------------------------------------------------------------
   function renderSaves() {
     VC.setHtml($("checkpoint"), checkpointHtml(false));
@@ -526,7 +539,7 @@
       ln.value = cur;
     }
     ({ uebersicht: renderOverview, rechner: renderMachines, firmen: renderFirms, markt: renderMarket, arbeit: renderLabor,
-       ereignisse: renderEvents, spielstaende: renderSaves, warnungen: renderWarnings, logs: renderLogs })[tab]();
+       ereignisse: renderEvents, zentral: renderCentral, spielstaende: renderSaves, warnungen: renderWarnings, logs: renderLogs })[tab]();
   }
 
   async function refresh() {
