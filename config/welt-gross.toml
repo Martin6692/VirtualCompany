@@ -1,0 +1,769 @@
+# VirtualCompany – Große Welt: vier Städte, dreizehn Firmen
+#
+# Vier Städte mit eigenem Charakter (Hauptstadt, Hafenstadt, Bergstadt, Landgemeinde) und
+# dreizehn Firmen quer durch die Ketten: Landwirtschaft -> Mühle -> Bäckerei, Metzgerei,
+# Energie, Textil, Holz und Bau, Chemie -> Druckerei -> Zeitung, Kino, Gastronomie, Werkstatt.
+# Rezepte und Preise folgen dem Master-Materialkatalog (config/materialien.toml);
+# wo die Welt davon abweicht (Strom, Brot, Laufgrößen), liegt der Preis im Preisband des Katalogs.
+#
+#   python -m virtualcompany.simulate --config config/welt-gross.toml --days 30
+#   python -m virtualcompany.master --config config/welt-gross.toml
+#
+# Dreizehn Firmen = dreizehn Client-PCs (client-1 .. client-13), zwei Stadt-PCs
+# (stadt-pc-1: Hohenburg und Birkenau, stadt-pc-2: Nordhafen und Silberstein).
+# Beträge in Cent (100 = 1,00 €). Ein Tick = eine simulierte Stunde.
+# Anleitung zum Schreiben eigener Welten: docs/17-welten.md
+
+[world]
+name = "VirtualCompany (Große Welt)"
+currency = "€"
+start_time = "2027-01-01T06:00:00"
+minutes_per_tick = 60
+ticks_per_second = 2.0
+investment_cost_per_labor = 300000   # +1 Arbeitseinheit pro Tick kostet 3.000 €
+reference_wage = 300                 # 3,00 € je Arbeitseinheit und Tick (8 Arbeitsstunden = 24 € Tageslohn)
+income_tax = 0.10
+profit_tax = 0.3                     # täglich 30 % des Firmen-Überschusses über dem Startkapital
+unemployment_benefit = 0.6
+
+[broker]
+type = "redis"
+url = "redis://127.0.0.1:6379/0"
+
+[database]
+path = "data/runtime/welt-gross.sqlite"
+
+[web]
+host = "0.0.0.0"
+port = 8080
+
+# --- Bedürfnisse -----------------------------------------------------------------
+# hunger, energie, freizeit, kleidung kennt die Engine; die übrigen sind neu.
+# rise_per_hour = Anstieg je Weltstunde, relief_per_unit = Wirkung einer Einheit, trigger = ab hier wird gekauft.
+
+[[need]]
+id = "freizeit"           # Kinokarte
+rise_per_hour = 0.25
+relief_per_unit = 50
+trigger = 45
+weight = 0.6
+
+[[need]]
+id = "kleidung"           # T-Shirt (Textilwerk)
+rise_per_hour = 0.08
+relief_per_unit = 50
+trigger = 60
+weight = 0.5
+
+[[need]]
+id = "genuss"           # Wurst (Metzgerei)
+rise_per_hour = 0.15
+relief_per_unit = 50
+trigger = 55
+weight = 0.4
+
+[[need]]
+id = "imbiss"           # Pommes (Imbiss)
+rise_per_hour = 0.4
+relief_per_unit = 50
+trigger = 50
+weight = 0.4
+
+[[need]]
+id = "waerme"           # Brennholz (Holzwerk)
+rise_per_hour = 1.0
+relief_per_unit = 10
+trigger = 40
+weight = 0.8
+
+[[need]]
+id = "information"           # Zeitung (Druckerei)
+rise_per_hour = 0.5
+relief_per_unit = 50
+trigger = 50
+weight = 0.3
+
+[[need]]
+id = "hausrat"           # Besteck (Werkstatt)
+rise_per_hour = 0.04
+relief_per_unit = 50
+trigger = 60
+weight = 0.3
+
+# --- Güter ---------------------------------------------------------------------
+[[good]]
+id = "getreide"
+name = "Getreide"
+unit = "kg"
+base_price = 40
+
+[[good]]
+id = "kartoffeln"
+name = "Kartoffeln"
+unit = "kg"
+base_price = 50
+
+[[good]]
+id = "raps"
+name = "Raps"
+unit = "kg"
+base_price = 70
+
+[[good]]
+id = "baumwolle"
+name = "Baumwolle"
+unit = "kg"
+base_price = 180
+
+[[good]]
+id = "mehl"
+name = "Mehl"
+unit = "kg"
+base_price = 90
+
+[[good]]
+id = "speiseoel"
+name = "Speiseöl"
+unit = "l"
+base_price = 351
+
+[[good]]
+id = "brot"
+name = "Brot"
+unit = "Stück"
+base_price = 200
+need = "hunger"
+
+[[good]]
+id = "futtermittel"
+name = "Futtermittel"
+unit = "kg"
+base_price = 35
+
+[[good]]
+id = "schlachtvieh"
+name = "Schlachtvieh"
+unit = "kg"
+base_price = 250
+
+[[good]]
+id = "fleisch"
+name = "Fleisch"
+unit = "kg"
+base_price = 900
+
+[[good]]
+id = "wurst"
+name = "Wurstwaren"
+unit = "kg"
+base_price = 1321
+need = "genuss"
+
+[[good]]
+id = "pommes"
+name = "Tiefkühl-Pommes"
+unit = "kg"
+base_price = 230
+need = "imbiss"
+
+[[good]]
+id = "strom"
+name = "Strom"
+unit = "kWh"
+base_price = 18
+need = "energie"
+
+[[good]]
+id = "holz"
+name = "Rundholz"
+unit = "kg"
+base_price = 18
+
+[[good]]
+id = "brennholz"
+name = "Brennholz"
+unit = "kg"
+base_price = 25
+need = "waerme"
+
+[[good]]
+id = "garn"
+name = "Garn"
+unit = "kg"
+base_price = 450
+
+[[good]]
+id = "stoff"
+name = "Stoff"
+unit = "m"
+base_price = 520
+
+[[good]]
+id = "tshirt"
+name = "T-Shirt"
+unit = "Stück"
+base_price = 1200
+need = "kleidung"
+
+[[good]]
+id = "salz"
+name = "Speisesalz"
+unit = "kg"
+base_price = 40
+
+[[good]]
+id = "ton"
+name = "Ton"
+unit = "kg"
+base_price = 15
+
+[[good]]
+id = "ziegel"
+name = "Ziegel"
+unit = "Stück"
+base_price = 55
+
+[[good]]
+id = "eisenerz"
+name = "Eisenerz"
+unit = "kg"
+base_price = 30
+
+[[good]]
+id = "kohle"
+name = "Steinkohle"
+unit = "kg"
+base_price = 45
+
+[[good]]
+id = "stahl"
+name = "Stahl"
+unit = "kg"
+base_price = 90
+
+[[good]]
+id = "besteck"
+name = "Besteck-Set"
+unit = "Stück"
+base_price = 3500
+need = "hausrat"
+
+[[good]]
+id = "kinokarte"
+name = "Kinokarte"
+unit = "Stück"
+base_price = 900
+need = "freizeit"
+
+[[good]]
+id = "zellstoff"
+name = "Zellstoff"
+unit = "kg"
+base_price = 110
+
+[[good]]
+id = "papier"
+name = "Papier"
+unit = "Ries"
+base_price = 550
+
+[[good]]
+id = "zeitung"
+name = "Zeitung"
+unit = "Stück"
+base_price = 180
+need = "information"
+
+[[good]]
+id = "erdoel"
+name = "Rohöl"
+unit = "l"
+base_price = 70
+
+[[good]]
+id = "chemikalien"
+name = "Grundchemikalien"
+unit = "kg"
+base_price = 120
+
+[[good]]
+id = "druckfarbe"
+name = "Druckfarbe"
+unit = "kg"
+base_price = 500
+
+# --- Rezepte -------------------------------------------------------------------
+# labor = Arbeitseinheiten je Durchlauf; so bemessen, dass der Lohn (reference_wage) etwa 80 % der Wertschöpfung kostet.
+
+[[recipe]]
+id = "getreide_anbau"
+name = "Getreide anbauen"
+product = "getreide"
+output = 20
+labor = 2
+inputs = {}
+
+[[recipe]]
+id = "kartoffeln_anbau"
+name = "Kartoffeln anbauen"
+product = "kartoffeln"
+output = 20
+labor = 3
+inputs = {}
+
+[[recipe]]
+id = "raps_anbau"
+name = "Raps anbauen"
+product = "raps"
+output = 20
+labor = 4
+inputs = {}
+
+[[recipe]]
+id = "baumwolle_anbau"
+name = "Baumwolle anbauen"
+product = "baumwolle"
+output = 10
+labor = 5
+inputs = {}
+
+[[recipe]]
+id = "mehl_mahlen"
+name = "Mehl mahlen"
+product = "mehl"
+output = 10
+labor = 1
+inputs = { getreide = 12 }
+
+[[recipe]]
+id = "speiseoel_pressen"
+name = "Speiseöl pressen"
+product = "speiseoel"
+output = 5
+labor = 1
+inputs = { raps = 20 }
+
+[[recipe]]
+id = "brot_backen"
+name = "Brot backen"
+product = "brot"
+output = 20
+labor = 9
+inputs = { mehl = 8 }
+
+[[recipe]]
+id = "futtermittel_mischen"
+name = "Futtermittel mischen"
+product = "futtermittel"
+output = 30
+labor = 2
+inputs = { getreide = 10 }
+
+[[recipe]]
+id = "schlachtvieh_mast"
+name = "Schlachtvieh mästen"
+product = "schlachtvieh"
+output = 10
+labor = 4
+inputs = { futtermittel = 30 }
+
+[[recipe]]
+id = "fleisch_zerlegen"
+name = "Fleisch zerlegen"
+product = "fleisch"
+output = 8
+labor = 13
+inputs = { schlachtvieh = 10 }
+
+[[recipe]]
+id = "wurst_herstellen"
+name = "Wurst herstellen"
+product = "wurst"
+output = 6
+labor = 4
+inputs = { fleisch = 7, salz = 1 }
+
+[[recipe]]
+id = "pommes_frittieren"
+name = "Pommes frittieren"
+product = "pommes"
+output = 20
+labor = 8
+inputs = { kartoffeln = 25, speiseoel = 1, strom = 10 }
+
+[[recipe]]
+id = "strom_erzeugen"
+name = "Strom erzeugen"
+product = "strom"
+output = 100
+labor = 5
+inputs = {}
+
+[[recipe]]
+id = "holz_schlagen"
+name = "Holz schlagen"
+product = "holz"
+output = 200
+labor = 10
+inputs = {}
+
+[[recipe]]
+id = "brennholz_hacken"
+name = "Brennholz hacken"
+product = "brennholz"
+output = 100
+labor = 2
+inputs = { holz = 100 }
+
+[[recipe]]
+id = "garn_spinnen"
+name = "Garn spinnen"
+product = "garn"
+output = 10
+labor = 6
+inputs = { baumwolle = 10, strom = 30 }
+
+[[recipe]]
+id = "stoff_weben"
+name = "Stoff weben"
+product = "stoff"
+output = 10
+labor = 9
+inputs = { garn = 3, strom = 20 }
+
+[[recipe]]
+id = "tshirt_naehen"
+name = "T-Shirts nähen"
+product = "tshirt"
+output = 10
+labor = 11
+inputs = { stoff = 15, strom = 5 }
+
+[[recipe]]
+id = "salz_abbauen"
+name = "Salz abbauen"
+product = "salz"
+output = 20
+labor = 2
+inputs = {}
+
+[[recipe]]
+id = "ton_abbauen"
+name = "Ton abbauen"
+product = "ton"
+output = 300
+labor = 12
+inputs = {}
+
+[[recipe]]
+id = "ziegel_brennen"
+name = "Ziegel brennen"
+product = "ziegel"
+output = 200
+labor = 9
+inputs = { ton = 400, strom = 100 }
+
+[[recipe]]
+id = "eisenerz_foerdern"
+name = "Eisenerz fördern"
+product = "eisenerz"
+output = 200
+labor = 16
+inputs = {}
+
+[[recipe]]
+id = "kohle_foerdern"
+name = "Kohle fördern"
+product = "kohle"
+output = 100
+labor = 12
+inputs = {}
+
+[[recipe]]
+id = "stahl_schmelzen"
+name = "Stahl schmelzen"
+product = "stahl"
+output = 80
+labor = 9
+inputs = { eisenerz = 100, kohle = 20 }
+
+[[recipe]]
+id = "besteck_fertigen"
+name = "Besteck fertigen"
+product = "besteck"
+output = 2
+labor = 18
+inputs = { stahl = 1, strom = 2 }
+
+[[recipe]]
+id = "kino_betrieb"
+name = "Kino betreiben"
+product = "kinokarte"
+output = 5
+labor = 12
+inputs = { strom = 5 }
+
+[[recipe]]
+id = "zellstoff_kochen"
+name = "Zellstoff kochen"
+product = "zellstoff"
+output = 50
+labor = 5
+inputs = { holz = 150, strom = 50 }
+
+[[recipe]]
+id = "papier_herstellen"
+name = "Papier herstellen"
+product = "papier"
+output = 10
+labor = 12
+inputs = { zellstoff = 6, strom = 10 }
+
+[[recipe]]
+id = "zeitung_drucken"
+name = "Zeitung drucken"
+product = "zeitung"
+output = 25
+labor = 9
+inputs = { papier = 1, druckfarbe = 1 }
+
+[[recipe]]
+id = "erdoel_foerdern"
+name = "Erdöl fördern"
+product = "erdoel"
+output = 100
+labor = 19
+inputs = {}
+
+[[recipe]]
+id = "chemikalien_herstellen"
+name = "Chemikalien herstellen"
+product = "chemikalien"
+output = 100
+labor = 18
+inputs = { erdoel = 60, strom = 50 }
+
+[[recipe]]
+id = "druckfarbe_mischen"
+name = "Druckfarbe mischen"
+product = "druckfarbe"
+output = 10
+labor = 11
+inputs = { chemikalien = 8 }
+
+# --- Firmen --------------------------------------------------------------------
+# Landwirtschaft (Landgemeinde Birkenau)
+[[firm]]
+id = "firma-1"
+name = "Bauernhof Sonnenfeld"
+node = "client-1"
+workers = 2
+labor_per_tick = 4
+start_capital = 2000000
+recipes = ["getreide_anbau", "kartoffeln_anbau", "raps_anbau", "baumwolle_anbau"]
+
+# Mühle: Mehl und Speiseöl
+[[firm]]
+id = "firma-2"
+name = "Mühle Mahlstein"
+node = "client-2"
+workers = 2
+labor_per_tick = 3
+start_capital = 2000000
+recipes = ["mehl_mahlen", "speiseoel_pressen"]
+
+# Bäckerei in der Hauptstadt
+[[firm]]
+id = "firma-3"
+name = "Bäckerei Goldkruste"
+node = "client-3"
+workers = 2
+labor_per_tick = 24
+start_capital = 2000000
+recipes = ["brot_backen"]
+
+# Metzgerei: Futter, Mast, Fleisch, Wurst
+[[firm]]
+id = "firma-4"
+name = "Metzgerei Knochenhauer"
+node = "client-4"
+workers = 2
+labor_per_tick = 5
+start_capital = 2500000
+recipes = ["futtermittel_mischen", "schlachtvieh_mast", "fleisch_zerlegen", "wurst_herstellen"]
+
+# Handel und Gastronomie am Hafen
+[[firm]]
+id = "firma-5"
+name = "Imbiss Pommes-Pavillon"
+node = "client-5"
+workers = 2
+labor_per_tick = 3
+start_capital = 1500000
+recipes = ["pommes_frittieren"]
+
+# Energie
+[[firm]]
+id = "firma-6"
+name = "Stadtwerke Hohenburg"
+node = "client-6"
+workers = 2
+labor_per_tick = 11
+start_capital = 2000000
+recipes = ["strom_erzeugen"]
+
+# Forst, Brennholz
+[[firm]]
+id = "firma-7"
+name = "Holzwerk Eichenkamp"
+node = "client-7"
+workers = 2
+labor_per_tick = 4
+start_capital = 1500000
+recipes = ["holz_schlagen", "brennholz_hacken"]
+
+# Textil: Garn, Stoff, T-Shirts
+[[firm]]
+id = "firma-8"
+name = "Textilwerk Faden & Fingerhut"
+node = "client-8"
+workers = 2
+labor_per_tick = 3
+start_capital = 2000000
+recipes = ["garn_spinnen", "stoff_weben", "tshirt_naehen"]
+
+# Bergbau, Salz, Ton, Ziegel (Bau)
+[[firm]]
+id = "firma-9"
+name = "Bergwerk Silberstein"
+node = "client-9"
+workers = 2
+labor_per_tick = 3
+start_capital = 2000000
+recipes = ["salz_abbauen", "ton_abbauen", "ziegel_brennen", "eisenerz_foerdern", "kohle_foerdern"]
+
+# Werkstatt: Stahl und Besteck
+[[firm]]
+id = "firma-10"
+name = "Werkstatt Rostfrei"
+node = "client-10"
+workers = 2
+labor_per_tick = 4
+start_capital = 1500000
+recipes = ["stahl_schmelzen", "besteck_fertigen"]
+
+# Medien: Kino
+[[firm]]
+id = "firma-11"
+name = "Kino Lichtspiel"
+node = "client-11"
+workers = 2
+labor_per_tick = 5
+start_capital = 1500000
+recipes = ["kino_betrieb"]
+
+# Medien: Papier und Zeitung
+[[firm]]
+id = "firma-12"
+name = "Druckerei Tageblatt"
+node = "client-12"
+workers = 2
+labor_per_tick = 3
+start_capital = 1500000
+recipes = ["zellstoff_kochen", "papier_herstellen", "zeitung_drucken"]
+
+# Chemie: Erdöl, Chemikalien, Druckfarbe
+[[firm]]
+id = "firma-13"
+name = "Chemiewerk Nordhafen"
+node = "client-13"
+workers = 2
+labor_per_tick = 3
+start_capital = 2000000
+recipes = ["erdoel_foerdern", "chemikalien_herstellen", "druckfarbe_mischen"]
+
+# --- Städte --------------------------------------------------------------------
+# Hauptstadt: groß, reich, Regierungssitz und Stadtwerke
+[[city]]
+id = "stadt-1"
+name = "Hohenburg"
+tags = ["hauptstadt"]                   # Charakter: Namen, Straßen, Ereignisse
+node = "stadt-pc-1"
+citizens = 150
+treasury = 4500000
+households_capital = 3000000
+
+# Hafenstadt: Handel, Fähren, Chemie, Fischmarkt
+[[city]]
+id = "stadt-2"
+name = "Nordhafen"
+tags = ["hafen"]                   # Charakter: Namen, Straßen, Ereignisse
+node = "stadt-pc-2"
+citizens = 110
+treasury = 3300000
+households_capital = 2200000
+
+# Bergstadt: Bergwerk, Silberbergbau, raues Wetter
+[[city]]
+id = "stadt-3"
+name = "Silberstein"
+tags = ["berg"]                   # Charakter: Namen, Straßen, Ereignisse
+node = "stadt-pc-2"
+citizens = 70
+treasury = 2100000
+households_capital = 1400000
+
+# Landgemeinde: Bauern, Wald und Wiesen
+[[city]]
+id = "stadt-4"
+name = "Birkenau"
+tags = ["land"]                   # Charakter: Namen, Straßen, Ereignisse
+node = "stadt-pc-1"
+citizens = 40
+treasury = 1200000
+households_capital = 800000
+
+# --- Ereignisse (von Hand über POST /api/events oder die Leitstelle auszulösen) --
+# Zufallsereignisse der Zentralfirmen (Tageshau, O³, Bummelbahn ...) kommen zusätzlich von allein.
+[[event_type]]
+id = "krise"
+title = "Wirtschaftskrise"
+description = "Die Bürger halten ihr Geld zusammen, die Nachfrage sinkt."
+duration = 72
+params = { effect = "demand", factor = 0.6 }
+
+[[event_type]]
+id = "boom"
+title = "Aufschwung"
+description = "Gute Stimmung, die Bürger kaufen mehr."
+duration = 72
+params = { effect = "demand", factor = 1.4 }
+
+[[event_type]]
+id = "stadtbauprogramm"
+title = "Stadtbauprogramm"
+description = "Der Staat kauft Ziegel für neue Wohnhäuser und Schulen."
+duration = 24
+params = { effect = "state_order", good = "ziegel", qty = 1500, limit = 90 }
+
+[[event_type]]
+id = "staatsauftrag_brot"
+title = "Staatsauftrag Brot"
+description = "Der Staat bestellt Brot für die Schulspeisung."
+duration = 24
+params = { effect = "state_order", good = "brot", qty = 200, limit = 300 }
+
+[[event_type]]
+id = "kaeltewelle"
+title = "Kältewelle"
+description = "Alle brauchen mehr Strom und Brennholz."
+duration = 48
+params = { effect = "demand", good = "strom", factor = 1.6 }
+
+[[event_type]]
+id = "brennholz_run"
+title = "Brennholz-Run"
+description = "Der erste Frost: alle wollen Brennholz."
+duration = 48
+params = { effect = "demand", good = "brennholz", factor = 2.0 }
+
