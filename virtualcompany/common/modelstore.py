@@ -124,6 +124,21 @@ def fetch_model(base_url: str, entry: dict[str, Any], dest_dir: str | os.PathLik
     return target
 
 
+def link_blob(path: Path, models_dir: str) -> None:
+    """Die Modelldatei als Hardlink in Ollamas Speicher legen: `ollama create` kopiert sie dann nicht.
+
+    Ohne das liegt das Modell doppelt im RAM-Overlay der Clients. Geht der Link nicht (anderes Laufwerk),
+    kopiert Ollama wie bisher selbst."""
+    blobs = Path(models_dir) / "blobs"
+    try:
+        blobs.mkdir(parents=True, exist_ok=True)
+        target = blobs / f"sha256-{sha256_file(path)}"
+        if not target.exists():
+            os.link(path, target)
+    except OSError as e:
+        logging.getLogger(__name__).warning("Modell nicht verlinkt, Ollama kopiert es: %s", e)
+
+
 def import_model(path: str | os.PathLike, name: str, command: str = "",
                  runner: Callable[..., Any] | None = None) -> bool:
     """Eine geholte Modelldatei bei Ollama anmelden (`ollama create <name> -f Modelfile`).
@@ -136,10 +151,12 @@ def import_model(path: str | os.PathLike, name: str, command: str = "",
         return False
     modelfile = path.with_name(path.name + ".Modelfile")
     modelfile.write_text(f"FROM {path.resolve()}\n", encoding="utf-8")
+    if not command and os.environ.get("OLLAMA_MODELS"):
+        link_blob(path, os.environ["OLLAMA_MODELS"])
     template = command or "ollama create {name} -f {modelfile}"
     import shlex
     argv = [part.format(name=name, modelfile=str(modelfile), path=str(path)) for part in shlex.split(template)]
     result = run(argv, capture_output=True, text=True, timeout=1800)
     if getattr(result, "returncode", 0) != 0:
-        raise ModelError(f"Modell {name} konnte nicht angemeldet werden: {getattr(result, 'stderr', '')[:200]}")
+        raise ModelError(f"Modell {name} konnte nicht angemeldet werden: {getattr(result, 'stderr', '')[-300:]}")
     return True

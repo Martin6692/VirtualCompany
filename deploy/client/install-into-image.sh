@@ -98,6 +98,9 @@ install -d -m 700 "$ROOT$DATA_DIR"
 
 echo "==> Dienst virtualcompany-client"
 install -m 644 "$REPO_DIR/deploy/client/virtualcompany-client.service" "$ROOT/etc/systemd/system/virtualcompany-client.service"
+# Der Client muss Ollamas Speicher kennen, um die Modelldatei dort zu verlinken statt kopieren zu lassen.
+install -d -m 755 "$ROOT/etc/systemd/system/virtualcompany-client.service.d"
+printf '[Service]\nEnvironment=OLLAMA_MODELS=%s/ollama\n' "$DATA_DIR" > "$ROOT/etc/systemd/system/virtualcompany-client.service.d/ollama.conf"
 in_chroot systemctl enable virtualcompany-client >/dev/null
 
 if [[ -n "$OLLAMA_TGZ" ]]; then
