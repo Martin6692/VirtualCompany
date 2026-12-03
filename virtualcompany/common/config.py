@@ -72,6 +72,7 @@ class CityConfig:
     citizens: int
     treasury: int
     households_capital: int
+    tags: tuple[str, ...] = ()      # Charakter der Stadt (z. B. "hafen", "berg", "land", "hauptstadt"): Namen, Ereignisse
 
     @property
     def households_account(self) -> str:
@@ -312,6 +313,7 @@ def parse_config(raw: dict, source: Path | None = None) -> Config:
             id=cid, name=str(c.get("name", cid)), node=node,
             citizens=int(c.get("citizens", 100)), treasury=int(c.get("treasury", 0)),
             households_capital=int(c.get("households_capital", 0)),
+            tags=tuple(str(t).lower() for t in c.get("tags", ())),
         ))
 
     event_types: dict[str, EventType] = {}

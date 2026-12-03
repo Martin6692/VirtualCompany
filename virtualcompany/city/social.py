@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
+from virtualcompany.city import flavor
+from virtualcompany.common.persona import city_character, home_of
 from virtualcompany.common.thinkrunner import Job
 
 log = logging.getLogger(__name__)
@@ -73,16 +75,21 @@ class Rumor:
 
     def text(self) -> str:
         n, i = self.subject_name, self.intensity
+        alt = self.id % 2 == 1                     # zwei Erzählweisen je Gerücht (stabil je Nummer)
         if self.subject == "firm":
-            good = ("soll ganz ordentlich zahlen", "zahlt angeblich richtig gut", "zahlt Löhne, von denen andere nur träumen")
-            bad = ("soll ziemlich knauserig sein", "zahlt angeblich schlecht", "steht kurz vor der Pleite, heißt es")
+            good = (("soll ganz ordentlich zahlen", "zahlt angeblich richtig gut", "zahlt Löhne, von denen andere nur träumen")
+                    if not alt else flavor.RUMOR_FIRM_GOOD_ALT)
+            bad = (("soll ziemlich knauserig sein", "zahlt angeblich schlecht", "steht kurz vor der Pleite, heißt es")
+                   if not alt else flavor.RUMOR_FIRM_BAD_ALT)
         elif self.subject == "price":
             good = (f"{n} soll bald etwas billiger werden", f"{n} wird angeblich deutlich billiger", f"{n} verschenken sie bald fast")
             bad = (f"{n} soll etwas teurer werden", f"{n} wird angeblich deutlich teurer", f"{n} wird bald unbezahlbar")
             return f"{(good if self.sign > 0 else bad)[i - 1]}"
         else:
-            good = ("soll ein netter Mensch sein", "soll ein richtig guter Chef sein", "ist angeblich ein Vorbild für alle")
-            bad = ("soll ein schwieriger Chef sein", "soll ein richtig schlechter Chef sein", "behandelt Leute angeblich wie Dreck")
+            good = (("soll ein netter Mensch sein", "soll ein richtig guter Chef sein", "ist angeblich ein Vorbild für alle")
+                    if not alt else flavor.RUMOR_PERSON_GOOD_ALT)
+            bad = (("soll ein schwieriger Chef sein", "soll ein richtig schlechter Chef sein", "behandelt Leute angeblich wie Dreck")
+                   if not alt else flavor.RUMOR_PERSON_BAD_ALT)
         return f"{n} {(good if self.sign > 0 else bad)[i - 1]}"
 
 
@@ -124,8 +131,10 @@ class SocialEngine:
     """Das Gesprächsleben einer Stadt."""
 
     def __init__(self, city_id: str, city_name: str, seed: int | None = None,
-                 config: SocialConfig | None = None, llm: Chatter | None = None):
+                 config: SocialConfig | None = None, llm: Chatter | None = None, tags: tuple[str, ...] = ()):
         self.city_id, self.city_name = city_id, city_name
+        self.tags = tuple(tags)                 # Charakter der Stadt (Straßen, Viertel, Vorlagen)
+        self.now: datetime | None = None        # Zeit des laufenden Gesprächs (Jahreszeit der Vorlagen)
         self.cfg = config or SocialConfig()
         self.llm = llm
         self.thinker: Any = None             # Denk-Läufer des Knotens (common/thinkrunner.py), sonst synchron
@@ -306,6 +315,7 @@ class SocialEngine:
     def _talk(self, tick: int, now: datetime, a: Any, b: Any, kind: str, ctx: dict[str, Any],
               by_emp: dict[str, list[Any]]) -> None:
         rng = self.rng
+        self.now = now
         aff = self.affinity(a, b)
         topics = ["smalltalk", "gerücht", "gerücht", "jobtipp", "privat", "streit"]
         weights = {"nachbar": (3, 3, 3, 1, 1, 1), "kollege": (2, 2, 2, 4, 1, 1),
@@ -370,30 +380,33 @@ class SocialEngine:
         return bool(firms) and (a.employed or not b.employed)
 
     # Themen: jede Funktion gibt (Text, wichtig?, Beziehungsänderung, Wichtigkeit fürs Gedächtnis) zurück
+    def _vars(self, a: Any, b: Any) -> dict[str, str]:
+        """Platzhalter der Vorlagen: Namen, Stadt, Straße und Viertel beider Personen."""
+        sa, va = home_of(self.city_id, a.id, self.tags)
+        sb, vb = home_of(self.city_id, b.id, self.tags)
+        return {"a": a.name, "b": b.name, "stadt": self.city_name, "strasse": sa, "viertel": va,
+                "strasse_b": sb, "viertel_b": vb}
+
+    def _season(self) -> str:
+        m = self.now.month if self.now else 6
+        return "winter" if m in (12, 1, 2) else "fruehling" if m in (3, 4, 5) else "sommer" if m in (6, 7, 8) else "herbst"
+
     def _smalltalk(self, tick, a, b, kind, ctx, by_emp):
-        t = self.rng.choice((
-            f"{a.name} und {b.name} reden über das Wetter und den Alltag.",
-            f"{a.name} fragt {b.name}, wie der Tag war. Nettes Geplauder.",
-            f"{a.name} und {b.name} klagen gemeinsam über die Preise im Laden.",
-            f"{a.name} und {b.name} tauschen Neuigkeiten aus der Nachbarschaft aus."))
+        pool = (flavor.SMALLTALK_ANY + flavor.SMALLTALK_SEASON[self._season()]
+                + flavor.SMALLTALK_CHARACTER[city_character(self.tags)] + flavor.GOSSIP)
+        t = self.rng.choice(pool).format(**self._vars(a, b))
         return t, False, 0.03, 0.1
 
     def _private(self, tick, a, b, kind, ctx, by_emp):
-        t = {"familie": (f"{a.name} und {b.name} sprechen beim Essen über die Familie.",
-                         f"{a.name} fragt {b.name}, wie es den Verwandten geht."),
-             "freund": (f"{a.name} schüttet {b.name} das Herz aus, ein gutes Gespräch unter Freunden.",
-                        f"{a.name} und {b.name} planen einen gemeinsamen Abend.")}.get(
-            kind, (f"{a.name} erzählt {b.name} von den eigenen Sorgen und Plänen.",
-                   f"{a.name} und {b.name} reden über Hobbys und Wünsche."))
-        return self.rng.choice(t), False, 0.06, 0.3
+        t = flavor.PRIVATE.get(kind, flavor.PRIVATE["other"])
+        return self.rng.choice(t).format(**self._vars(a, b)), False, 0.06, 0.3
 
     def _quarrel(self, tick, a, b, kind, ctx, by_emp):
         self.stats["quarrels"] += 1
         aff = self.affinity(a, b)
         if aff < -0.3 and self.rng.random() < 0.3:
             return f"{a.name} und {b.name} vertragen sich nach langem Streit wieder.", True, 0.25, 0.6
-        why = self.rng.choice(("wegen Lärm am Abend", "wegen einer alten Geschichte", "über Geld",
-                               "weil einer das Wort des anderen verdreht hat"))
+        why = self.rng.choice(flavor.QUARREL_REASONS).format(b=b.name)
         return f"{a.name} und {b.name} streiten sich {why}.", True, -0.18, 0.7
 
     def _rumor_talk(self, tick, a, b, kind, ctx, by_emp):

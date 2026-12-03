@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from virtualcompany.common.config import Config
 from virtualcompany.master.broker import Broker, make_broker
 from virtualcompany.master.central import Central
@@ -26,6 +28,7 @@ def build_world(config: Config, db_path: str | None = None, broker: Broker | Non
     ideas = IdeaReviewer(ledger, production, config.recipes, config.investment_cost_per_labor,
                          sink_account=SYSTEM_STATE)
     events = EventManager(config.event_types, market, state_account=SYSTEM_STATE)
+    events.good_need = {g.id: g.need for g in config.goods.values() if g.need}
     world = World(config, ledger, broker, market, production, ideas, events, LogBuffer())
     # Materialkatalog zuerst: aktivierte Materialien müssen in der Konfiguration stehen, bevor die Firmen
     # ihren gespeicherten Zustand (freigeschaltete Rezepte) laden
@@ -36,11 +39,14 @@ def build_world(config: Config, db_path: str | None = None, broker: Broker | Non
     central = Central(ledger, events, [c.id for c in config.cities],
                       {c.id: c.households_account for c in config.cities},
                       enabled=config.central_enabled, event_minutes=config.central_event_minutes,
-                      trigger=lambda kind: world.trigger_event(kind),
+                      trigger=lambda kind, params=None: world.trigger_event(kind, params),
                       wage_share=config.central_wage_share, reserve_days=config.central_reserve_days,
                       dividend_share=config.central_dividend_share, fee_source=config.central_fee_source,
                       fee_cap=config.central_fee_cap, income_tax=config.income_tax,
                       population=lambda: _populations(world, config))
+    central.city_names = {c.id: c.name for c in config.cities}
+    central.city_tags = {c.id: tuple(c.tags) for c in config.cities}
+    central.sim_time = lambda tick: datetime.fromisoformat(world.sim_time(tick))
     central.setup(world.tick)
     world.central = central
     if central.enabled:                        # Lohnsteuer läuft über das Finanzamt (ohne Änderung der Beträge)

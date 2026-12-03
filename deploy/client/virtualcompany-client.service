@@ -9,8 +9,8 @@
 # Berechtigung zum Herunterfahren. Als normaler Benutzer ginge es nur mit einer polkit-Regel.
 [Unit]
 Description=VirtualCompany Client (Rolle wird vom Master zugeteilt)
-After=network-online.target
-Wants=network-online.target
+After=network-online.target ollama.service
+Wants=network-online.target ollama.service
 
 [Service]
 Type=simple
@@ -18,6 +18,8 @@ User=root
 WorkingDirectory=/opt/virtualcompany
 EnvironmentFile=/etc/virtualcompany/client.env
 Environment=PYTHONUNBUFFERED=1
+# Vorabprüfung nur fürs Journal (das "-" macht einen Fehlschlag unschädlich): journalctl -u virtualcompany-client
+ExecStartPre=-/opt/virtualcompany/.venv/bin/python /opt/virtualcompany/scripts/client_preflight.py
 ExecStart=/opt/virtualcompany/.venv/bin/python -m virtualcompany.client
 Restart=always
 RestartSec=5

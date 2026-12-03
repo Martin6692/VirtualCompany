@@ -18,6 +18,10 @@ ExecStart=/opt/virtualcompany/.venv/bin/python -m virtualcompany.master \
     --db /var/lib/virtualcompany/welt.sqlite
 Restart=on-failure
 RestartSec=3
+# Geordnetes Beenden: Nur SIGINT (wie Strg+C) lässt den Master vor dem Ende noch einen Stichtag sichern;
+# bei SIGTERM (systemd-Standard) würde er ohne Sicherung abbrechen und die letzten Minuten gingen verloren.
+KillSignal=SIGINT
+TimeoutStopSec=90
 
 # Absicherung: der Dienst darf nur in sein Datenverzeichnis schreiben (und auf ein eingehängtes
 # Sicherungslaufwerk, falls VC_BACKUP_PATH dorthin zeigt)
