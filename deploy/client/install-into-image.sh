@@ -62,7 +62,7 @@ done
 in_chroot() { chroot "$ROOT" env DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 "$@"; }
 
 echo "==> Python im Client-System"
-if ! in_chroot python3 -c 'import sys, venv; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
+if ! in_chroot python3 -c 'import sys, venv, ensurepip; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
     rm -f "$ROOT/etc/resolv.conf"; cp -L /etc/resolv.conf "$ROOT/etc/resolv.conf"
     in_chroot apt-get update -q
     in_chroot apt-get install -y -q --no-install-recommends python3 python3-venv
@@ -85,7 +85,7 @@ rm -rf "$ROOT/tmp/wheelhouse"
 cp -r "$REPO_DIR/wheelhouse" "$ROOT/tmp/wheelhouse"
 in_chroot /opt/virtualcompany/.venv/bin/pip install -q --no-index --find-links /tmp/wheelhouse \
     -r /opt/virtualcompany/requirements.txt
-in_chroot /opt/virtualcompany/.venv/bin/python -c 'import redis, virtualcompany.client'
+in_chroot env PYTHONPATH=/opt/virtualcompany /opt/virtualcompany/.venv/bin/python -c 'import redis, virtualcompany.client'
 
 echo "==> client.env (Master $MASTER_IP)"
 umask 077
@@ -126,6 +126,21 @@ EOF
 else
     echo "==> Kein Ollama-Tarball angegeben: Clients laufen nur mit Regeln, bis Ollama im Abbild ist."
 fi
+
+echo "==> Anzeige (Vollbild-Browser auf dem Client-Bildschirm)"
+ANZEIGE_PKGS=(xserver-xorg-core xserver-xorg-input-libinput xinit x11-xserver-utils matchbox-window-manager surf fonts-dejavu-core curl libgl1-mesa-dri)
+if ! in_chroot dpkg -s "${ANZEIGE_PKGS[@]}" >/dev/null 2>&1; then
+    rm -f "$ROOT/etc/resolv.conf"; cp -L /etc/resolv.conf "$ROOT/etc/resolv.conf"
+    printf '#!/bin/sh\nexit 101\n' > "$ROOT/usr/sbin/policy-rc.d"; chmod +x "$ROOT/usr/sbin/policy-rc.d"
+    in_chroot apt-get update -q
+    in_chroot apt-get install -y -q --no-install-recommends "${ANZEIGE_PKGS[@]}"
+    in_chroot apt-get clean
+    rm -f "$ROOT/usr/sbin/policy-rc.d" "$ROOT/etc/resolv.conf"; ln -sf ../run/systemd/resolve/stub-resolv.conf "$ROOT/etc/resolv.conf"
+fi
+in_chroot id anzeige >/dev/null 2>&1 || in_chroot useradd --system --no-create-home --home-dir /tmp/anzeige --shell /usr/sbin/nologin anzeige
+install -m 755 "$REPO_DIR/deploy/client/anzeige-session.sh" "$ROOT/usr/local/bin/vc-anzeige-session"
+install -m 644 "$REPO_DIR/deploy/client/virtualcompany-anzeige.service" "$ROOT/etc/systemd/system/virtualcompany-anzeige.service"
+in_chroot systemctl enable virtualcompany-anzeige >/dev/null
 
 cleanup
 trap - EXIT

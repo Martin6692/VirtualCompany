@@ -94,6 +94,12 @@ else
     echo "    $ETC_DIR/welt.toml existiert, bleibt unverändert"
 fi
 
+echo "==> Leitstelle beim Anmelden öffnen (nur mit Desktop)"
+if command -v firefox >/dev/null 2>&1; then
+    install -m 755 "$REPO_DIR/deploy/master/leitstelle-oeffnen.sh" /usr/local/bin/vc-leitstelle-oeffnen
+    install -D -m 644 "$REPO_DIR/deploy/master/virtualcompany-leitstelle.desktop" /etc/xdg/autostart/virtualcompany-leitstelle.desktop
+fi
+
 echo "==> Redis/Valkey absichern ($KV_SVC)"
 if [[ ! -f "$ETC_DIR/env" ]]; then
     PASS="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
@@ -142,17 +148,22 @@ if [[ -n "${VC_LAN_CIDRS:-}" && $IN_CHROOT -eq 0 ]]; then
     IFS=',' read -ra LANS <<< "$VC_LAN_CIDRS"
     for net in "${LANS[@]}"; do
         net="${net// /}"
-        for port in 22 8080 6379 2049 111; do
+        for port in 22 8080 6379 2049 111 20048; do
             ufw allow from "$net" to any port "$port" proto tcp >/dev/null
         done
         ufw allow from "$net" to any port 111 proto udp >/dev/null
         ufw allow from "$net" to any port 2049 proto udp >/dev/null
+        ufw allow from "$net" to any port 20048 proto udp >/dev/null
     done
     # PXE-Boot der Clients (LTSP): DHCP-Anfragen kommen von 0.0.0.0, deshalb nicht an eine Quelladresse gebunden.
     # dnsmasq lauscht nur auf der Client-Netzwerkkarte, das Heimnetz bekommt davon nichts mit.
     ufw allow 67/udp >/dev/null
     ufw allow 69/udp >/dev/null
     ufw --force enable >/dev/null
+    # NFS: mountd bekommt sonst einen zufälligen Port, den die Firewall sperrt (Clients booten dann nicht).
+    mkdir -p /etc/nfs.conf.d
+    printf '[mountd]\nport=20048\n' > /etc/nfs.conf.d/50-virtualcompany.conf
+    if systemctl cat nfs-server >/dev/null 2>&1; then systemctl restart nfs-mountd nfs-server; fi
     ufw status | sed 's/^/    /'
 else
     echo "==> Firewall nicht verändert (zum Einrichten: VC_LAN_CIDRS=\"192.168.67.0/24\" setzen, siehe docs/16-installation.md)"

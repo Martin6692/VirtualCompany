@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=VirtualCompany Leitstelle
+Exec=/usr/local/bin/vc-leitstelle-oeffnen
+X-GNOME-Autostart-enabled=true

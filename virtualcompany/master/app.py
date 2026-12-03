@@ -31,6 +31,7 @@ API (JSON):
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from flask import Flask, abort, jsonify, render_template, request, send_from_directory
@@ -74,6 +75,22 @@ def create_app(world: World) -> Flask:
         if not any(c.id == cid for c in world.config.cities):
             abort(404)
         return render_template("view.html", name=world.config.name, kind="city", entity_id=cid)
+
+    # --- Anzeige auf dem Client-Bildschirm --------------------------------------
+    @app.get("/anzeige/<machine>")
+    def display_page(machine: str):
+        return render_template("anzeige.html", name=world.config.name, machine=machine)
+
+    @app.get("/api/anzeige/<machine>")
+    def display_target(machine: str):
+        """Welche Seiten der Bildschirm dieses Rechners zeigen soll (leer: noch ohne Rolle)."""
+        rec = next((r for r in world.machine_list(time.time()) if r["machine"] == machine), None)
+        node = rec["node"] if rec else None
+        pages = []
+        if node:
+            pages = ([f"/firma/{f.id}" for f in world.config.firms if f.node == node] +
+                     [f"/stadt/{c.id}" for c in world.config.cities if c.node == node])
+        return jsonify({"node": node, "pages": pages, "known": rec is not None})
 
     # --- Lesen -----------------------------------------------------------------
     @app.get("/api/state")

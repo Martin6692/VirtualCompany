@@ -1,0 +1,13 @@
+# Bildschirm des Client-PCs: zeigt die zugeteilte Firma oder Stadt im Vollbild.
+[Unit]
+Description=VirtualCompany Anzeige (Firma/Stadt auf dem Bildschirm)
+After=network-online.target systemd-user-sessions.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/xinit /usr/local/bin/vc-anzeige-session -- :0 vt7 -nolisten tcp -nocursor
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
