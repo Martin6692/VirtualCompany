@@ -2,7 +2,7 @@
 # Bringt die Client-Software in das LTSP-Client-System (chroot) und baut danach das Abbild neu.
 # Läuft auf dem Master, NACH deploy/ltsp/build-client-image.sh und NACH deploy/master/install.sh.
 #
-#   sudo bash deploy/client/install-into-image.sh [--ollama-tarball /pfad/ollama-linux-amd64.tgz]
+#   sudo bash deploy/client/install-into-image.sh [--ollama-tarball /pfad/ollama-linux-amd64.tar.zst|.tgz]
 #                                                 [--master-ip 192.168.67.1] [--no-image]
 #
 # Was hineinkommt (alles unter /srv/ltsp/vc-client):
@@ -105,7 +105,10 @@ in_chroot systemctl enable virtualcompany-client >/dev/null
 
 if [[ -n "$OLLAMA_TGZ" ]]; then
     echo "==> Ollama aus $OLLAMA_TGZ"
-    tar -C "$ROOT/usr" -xzf "$OLLAMA_TGZ"
+    case "$OLLAMA_TGZ" in
+        *.zst) command -v zstd >/dev/null || apt-get install -y -q zstd; tar -C "$ROOT/usr" --zstd -xf "$OLLAMA_TGZ" ;;
+        *) tar -C "$ROOT/usr" -xzf "$OLLAMA_TGZ" ;;
+    esac
     [[ -x "$ROOT/usr/bin/ollama" ]] || { echo "FEHLER: Tarball enthält kein bin/ollama" >&2; exit 1; }
     # Modelle im Arbeitsordner des Clients: dann löscht der Client sie beim Beenden mit.
     cat > "$ROOT/etc/systemd/system/ollama.service" <<EOF

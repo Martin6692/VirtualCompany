@@ -393,6 +393,47 @@ class Ledger:
                 rows = self._conn.execute("SELECT * FROM transactions ORDER BY id DESC LIMIT ?", (limit,))
             return [dict(r) for r in rows]
 
+    def system_history(self, points: int = 120, window: int = 168) -> dict[str, Any]:
+        """Geld je Gruppe über alle Ticks und Geldflüsse zwischen den Gruppen in den letzten `window` Ticks."""
+        def group(acc: str, kind: str) -> str:
+            if acc == "system:zentralbank":
+                return "Zentralbank"
+            if acc.startswith("system:"):
+                return "Staat"
+            if acc.startswith("central:"):
+                return "Zentralfirmen"
+            return {"firm": "Firmen", "households": "Haushalte", "city": "Stadtkassen"}.get(kind, "Sonstige")
+
+        with self._lock:
+            groups = {r["id"]: group(r["id"], r["kind"])
+                      for r in self._conn.execute("SELECT id, kind FROM accounts")}
+            rows = self._conn.execute(
+                "SELECT tick, src, dst, SUM(amount) AS amount, COUNT(*) AS n FROM transactions "
+                "GROUP BY tick, src, dst ORDER BY tick").fetchall()
+        last = rows[-1]["tick"] if rows else 0
+        step = max(1, (last + 1) // max(1, points) + 1)
+        names = sorted(set(groups.values()))
+        now = dict.fromkeys(names, 0)
+        ticks: list[int] = []
+        series: dict[str, list[int]] = {g: [] for g in names}
+        flows: dict[tuple[str, str], list[int]] = {}
+        for i, r in enumerate(rows):
+            a, b = groups[r["src"]], groups[r["dst"]]
+            now[a] -= r["amount"]
+            now[b] += r["amount"]
+            if r["tick"] > last - window and a != b:
+                f = flows.setdefault((a, b), [0, 0])
+                f[0] += r["amount"]
+                f[1] += r["n"]
+            nxt = rows[i + 1]["tick"] if i + 1 < len(rows) else None
+            if nxt is None or nxt // step != r["tick"] // step:
+                ticks.append(r["tick"])
+                for g in names:
+                    series[g].append(now[g])
+        return {"ticks": ticks, "series": series, "window": window,
+                "flows": sorted(({"src": a, "dst": b, "amount": v[0], "count": v[1]}
+                                 for (a, b), v in flows.items()), key=lambda f: -f["amount"])}
+
     def stock_moves(self, limit: int = 50, account: str | None = None) -> list[dict[str, Any]]:
         limit = max(1, min(int(limit), 1000))
         with self._lock:

@@ -1,5 +1,5 @@
 /* VirtualCompany – gemeinsamer Stil für Leitstelle und Kiosk-Ansichten.
-   Dunkel als Standard (Dauerbetrieb auf Monitoren), hell über prefers-color-scheme.
+   Immer dunkel (Dauerbetrieb auf Monitoren).
    Alle Farben sind Variablen; keine externen Schriften oder Bilder. */
 
 :root {
@@ -29,32 +29,6 @@
   font-family: system-ui, -apple-system, "Segoe UI", Ubuntu, Cantarell, sans-serif;
   font-size: 15px;
   color-scheme: dark;
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #eef1f5;
-    --panel: #ffffff;
-    --panel-2: #f1f4f8;
-    --panel-3: #e3e8ef;
-    --line: #d3dae4;
-    --text: #17202c;
-    --muted: #55637a;
-    --accent: #0a62b3;
-    --accent-ink: #ffffff;
-    --good: #1a7842;
-    --bad: #b02f1c;
-    --warn: #8a5a00;
-    --info: #0a62b3;
-    --good-bg: rgba(26, 120, 66, .12);
-    --bad-bg: rgba(176, 47, 28, .11);
-    --warn-bg: rgba(138, 90, 0, .13);
-    --info-bg: rgba(10, 98, 179, .10);
-    --focus: #b35c00;
-    --shadow: 0 6px 24px rgba(30, 50, 80, .15);
-    --c1: #0a62b3; --c2: #b35c00; --c3: #1a7842; --c4: #8a3aa8; --c5: #7a6400; --c6: #b02f1c;
-    color-scheme: light;
-  }
 }
 
 * { box-sizing: border-box; }
@@ -266,7 +240,7 @@ body.kiosk { font-size: 1.06rem; }
 .kiosk-clock .simtime { font-size: 1.9rem; font-weight: 700; }
 .kiosk-main { padding: 1.2rem 1.6rem 3rem; display: flex; flex-direction: column; gap: 1.2rem; max-width: 140rem; margin: 0 auto; }
 .kiosk .kpis { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
-.kiosk .kpi .value { font-size: 2.1rem; }
+.kiosk .kpi .value { font-size: clamp(1.2rem, 2vw, 2.1rem); }
 .kiosk .kpi .label { font-size: .8rem; }
 .kgrid { display: grid; gap: 1.2rem; grid-template-columns: repeat(12, minmax(0, 1fr)); }
 .kgrid > .card { grid-column: span 12; }

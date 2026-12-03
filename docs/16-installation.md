@@ -36,7 +36,7 @@ Alles, was später ohne Internet auskommen muss, wird vorher auf einen USB-Stick
    ```
 
    Das Skript lädt nur fertige Pakete (wheels), schreibt `wheelhouse/PYTHON_VERSION` und `SHA256SUMS` und installiert zur Gegenprobe alles ohne Internet in eine leere Umgebung. Der Ordner `wheelhouse/` muss danach im Projektordner auf dem Master liegen.
-3. **Ollama** (Programm für die Clients): von der Ollama-Release-Seite die Datei `ollama-linux-amd64.tgz` laden (Version notieren). Auf den Stick.
+3. **Ollama** (Programm für die Clients): von der Ollama-Release-Seite die Datei `ollama-linux-amd64.tar.zst` (ältere Versionen: `.tgz`) laden (Version notieren). Auf den Stick.
 4. **Modell** als GGUF-Datei, z. B. Qwen2.5 3B Instruct, Quantisierung Q4_K_M (Dateiname z. B. `qwen2.5-3b-instruct-q4_k_m.gguf`, ca. 2 GB). Die Quelle (meist Hugging Face) und die Prüfsumme dort notieren. Siehe Abschnitt 8 zur Modellwahl. Auf den Stick.
 5. Optional **apt-Pakete** vorab: Der Master braucht beim Einrichten kurz Zugriff auf die Ubuntu-Paketquellen (`python3-venv`, `redis-server`, `rsync`, `ufw`, `debootstrap`, `ltsp`). Hat er nie Internet, einen lokalen Spiegel oder die `.deb`-Dateien vorbereiten; das ist hier nicht automatisiert.
 
@@ -115,7 +115,7 @@ sudo bash deploy/ltsp/build-client-image.sh /pfad/zu/admin-schluessel.pub
 # 2. Netzwerk-Boot einrichten (Client-Netzkarte hat vorher 192.168.67.1/24)
 sudo bash deploy/ltsp/setup-netboot.sh dhcp
 # 3. Client-Software, Dienst und Ollama in das Abbild, Abbild neu bauen
-sudo bash deploy/client/install-into-image.sh --ollama-tarball /media/stick/ollama-linux-amd64.tgz
+sudo bash deploy/client/install-into-image.sh --ollama-tarball /media/stick/ollama-linux-amd64.tar.zst
 ```
 
 `install-into-image.sh` legt im Client-System an:

@@ -92,6 +92,15 @@ def create_app(world: World) -> Flask:
                      [f"/stadt/{c.id}" for c in world.config.cities if c.node == node])
         return jsonify({"node": node, "pages": pages, "known": rec is not None})
 
+    # --- Verlauf des Gesamtsystems ----------------------------------------------
+    @app.get("/verlauf")
+    def history_page():
+        return render_template("verlauf.html", name=world.config.name)
+
+    @app.get("/api/system")
+    def system():
+        return jsonify(world.ledger.system_history())
+
     # --- Lesen -----------------------------------------------------------------
     @app.get("/api/state")
     def state():
