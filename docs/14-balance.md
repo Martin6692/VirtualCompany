@@ -97,9 +97,48 @@ Befund: stabil. Die Stimmung pendelt nach den ersten Tagen (Startwerte sind fris
 
 Verlauf: Die beiden dünnen Firmen schrumpfen, nehmen ab Tag 60 Kredite auf (Mahnung 1 für Raten der Schneiderei im Log), die Bank hebt den Leitzins bis 7,9 %. Am Tag 84 (Tick 2016) geht die **Schneiderei Faden** zahlungsunfähig (Lohnrückstand), das Gericht entlässt die Beschäftigten, der Platz wird frei; kurz darauf gründet ein Bürger dort „Ostermann Kleidung“ (Neugr. 1). Für Kleidung gab es in der Lücke einen einmaligen Preisausschlag (2,54 mal Richtwert bei Tag 100), danach liegt sie wieder bei 1. Stimmung (63 bis 67), Arbeitslosigkeit und die übrigen Preise blieben unberührt, Real € blieb konstant. Befund: stabil, die Einzelpleite wird aufgefangen.
 
+## Fortsetzung: Wirtschaft im Kreislauf (240 bis 360 Tage)
+
+Auftrag: Zentralfirmen zahlen zurück, Arbeitsplätze wachsen mit der Bevölkerung, Firmen investieren auf Kredit, Insolvenzen und Wettbewerb im Normalbetrieb. Messung mit `scripts/balance.py --days 360 --every 30 --seed N` (Beispielwelt) und `--config config/welt-wettbewerb.toml --days 240`.
+
+### Was geändert wurde
+
+| Stelle | Änderung |
+|---|---|
+| `master/central.py`, `[central]` | **Rückfluss.** Die Tagesgebühr kommt aus dem Kreislauf (`fee_source = "cities"`: Staatsguthaben, dann Stadtkassen, höchstens `fee_cap` = 5 % der Kasse je Tag). `wage_share` = 70 % der Einnahmen gehen als Löhne an die Haushaltskonten (je Stadt eine Sammelüberweisung nach Einwohnern, Lohnsteuer an die Stadtkasse), `dividend_share` = 2 % pro Tag des Kontostands über `reserve_days` = 30 Tagesgebühren als Bonus. `fee_source = "state"` stellt die alte Geldschöpfung wieder her |
+| `[life]` `birth_unemployment_limit` = 0,3, `housing_capacity` = 1,5 | Geburtenrate fällt linear auf 0 bei 30 % Arbeitslosigkeit (Dämpfung ab 15 %) und ab 80 % des Wohnraums (1,5 mal Startbevölkerung der Stadt) |
+| `firm/strategy.py` | Ausbau der Anlage (Kapazität) nur, wenn: Auslastung ≥ 75 %, Nachfragedruck (ausverkauft oder Lager unter 12 Ticks Absatz), kein Tagesverlust, alle Stellen der Anlage ausgeschrieben und zu 85 % besetzt, Bewerber da, Amortisation (Wertschöpfung je Arbeitseinheit minus Lohn) unter 100 Tagen. Bis 5 % des Kontostands bar, sonst auf Kredit (`credit`, Schulden höchstens 1,5 mal Kontostand) |
+| `firm/node.py` | Kredit für Investitionen: erst `apply_credit` (45 Tage), bei Zusage die Idee `investment`. Preisuntergrenze bei vollem Lager 85 % statt 60 % der Stückkosten (`PRICE_FLOOR_STOCKED`, Bremse für Preiskämpfe zwischen Wettbewerbern) |
+| `city/node.py` | Neugründer: 20 statt 8 Bürger werden angesehen, Mindestersparnis 10 % statt 20 % des Gründungskapitals (sonst blieb ein freier Platz bei armer Bevölkerung lange leer) |
+| `config/welt-voll.toml` | `investment_cost_per_labor` 3.000 € auf 1.500 € (Amortisation 50 bis 100 Tage) |
+| `config/welt-wettbewerb.toml` (neu) | zehn Firmen, je Produkt zwei Anbieter, Kapazität halbiert (Summe der Stellen etwa gleich) |
+
+### Messwerte, Beispielwelt, 360 Tage, 3 Seeds
+
+Vorher (alter Stand, Seed 1): Zentral € 230.000 auf 930.000 (+304 %, Geldsenke), Stimmung 66 auf 45, Arbeitslosigkeit 11 bis 26 %.
+
+| Seed | Einw. T0 / T360 | Stimmung T360 | Arbeitsl. T120 / T240 / T360 | Real € (Tag 0 / 360) | Zentral € (0 / 360) | Real+Zentral | Firmen € Summe | Investitionskredite | Insolvenzen |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 160 / 207 | 61,6 | 20 / 14 / 15 % | 180.000 / 304.466 | 230.000 / 105.287 | 410.000 / 409.753 | 71.718 | 2 (6.000 €) | 0 |
+| 2 | 160 / 212 | 59,2 | 9 / 14 / 4 % | 180.000 / 304.046 | 230.000 / 105.658 | 410.000 / 409.704 | 76.237 | 3 (7.500 €) | 0 |
+| 3 | 160 / 212 | 60,1 | 16 / 24 / 16 % | 180.000 / 304.302 | 230.000 / 105.326 | 410.000 / 409.628 | 68.210 | 3 (9.000 €) | 0 |
+
+- **Kreislauf:** Real plus Zentralkonten bleibt auf 0,1 % konstant (410.000 €); das Geld der Zentralfirmen fließt in 120 Tagen zu den Haushalten (Real +69 %) und bleibt dann stabil, Zentral pendelt sich bei der Reserve ein. `tests/test_central_flow.py` prüft das über 120 Tage (ohne Knoten), `balance.py` meldet einen Verstoß, wenn sich die Summe um mehr als 15 % ändert.
+- **Arbeitslosigkeit** im Arbeitsalter bleibt in allen Läufen unter 30 % (Spitze 29 % in Seed 3 bei Tag 30, danach 14 bis 26 %). Die Geburtendämpfung wirkt kaum, weil Kinder erst in 18 Jahren Arbeitskräfte werden; sie greift bei langen Läufen und bei Zuzug.
+- **Wachsende Stellen:** In der Beispielwelt sind die Anlagen von Anfang an größer als der Bedarf (Stellen 93 bis 117 bei Kapazität 35 bis 41), darum investieren Firmen nur selten (2 bis 3 Kredite in 360 Tagen, alle fristgerecht getilgt). Wächst die Bevölkerung stärker (Test `test_firms_expand_with_credit_when_population_grows`: 1,6 fache Einwohnerzahl, 45 Tage), steigt die Kapazität von 35 auf 53 und die Stellen auf 141, finanziert über neun Investitionskredite.
+- Stimmung sinkt langsam von 66 auf 59 bis 62, weil die Firmenkassen (100.000 auf 68.000 bis 76.000 €) schrumpfen und die Haushalte das zusätzliche Geld nicht ausgeben (Bedürfnisse sind gedeckt). Das ist ein Befund, keine Spirale; die Ausgangslage vor der Änderung fiel auf 45.
+
+### Insolvenz im Normalbetrieb
+
+Ein früherer Lauf (Seed 1, Investitionen auch bei Verlust und unbesetzten Stellen erlaubt) zeigte den Ernstfall: Die Stadtwerke (einziger Stromanbieter, Amortisation 641 Tage) bauten auf Kredit aus, verloren ihr Kapital und gingen an Tag 315 zahlungsunfähig. Folge: Strom fehlte, Stimmung 34, Arbeitslosigkeit 38 %, und für den freien Platz fand sich lange kein Gründer. Daraus die strengeren Ausbauregeln und die großzügigeren Gründer-Vorgaben oben. Mit den endgültigen Regeln gab es in den drei 360-Tage-Läufen keine Insolvenz; die schwächste Firma (Schneiderei, Seed 3) liegt bei 7.166 € und fällt langsam. Eine Insolvenz im Normalbetrieb tritt also frühestens im zweiten Weltjahr auf (Stresslauf `--stress` deckt sie ab). Wer sie früher will, senkt `profit_tax`-freie Reserven oder das Startkapital.
+
+### Wettbewerb (`config/welt-wettbewerb.toml`, 240 Tage, Seed 1)
+
+Zunächst ein Misserfolg: Zwei Anbieter je Produkt unterboten sich bis 60 % der Stückkosten, Strom fiel auf 0,5 mal Richtwert, Kredite und Überschuldung führten zu zehn Insolvenzen, Stimmung 29, Arbeitslosigkeit 57 %. Mit der Preisuntergrenze von 85 % der Stückkosten (`PRICE_FLOOR_STOCKED`) bleibt die Welt stabil: Stimmung 65 bis 66 bis Tag 200 (51 bei Tag 240 durch Preisspitzen), Arbeitslosigkeit 3 bis 23 %, Firmen € 200.000 auf 127.000, Zins 12 % bei Tag 240, keine Insolvenz, vier Investitionskredite (9.000 €), Kapazität 44 auf 66. Real+Zentral 510.000 € auf 511.000 €. Die Welt braucht zehn Firmen-PCs und ist daher eine eigene Datei; `welt-voll.toml` bleibt bei fünf Firmen (Gesamtlauf `docs/15-gesamtlauf.md` rechnet mit sechs Plätzen).
+
 ## Offene Punkte
 
-- **Zentralfirmen sind eine Geldsenke.** Der Staat zahlt ihnen täglich zusammen etwa 2.600 € Gebühr (Geldschöpfung, Staat wird negativ); das Geld verlässt den Kreislauf der Firmen und Haushalte und bleibt auf den Zentralkonten liegen (Spalte Zentral €: +134 % in 120 Tagen). Das Geld im Umlauf der Leitstelle wächst dadurch linear um 75 %, ohne dass Preise steigen (es wird nicht ausgegeben). Die Regel-Chefs senken die Gebühr erst bei einem Kontostand über dem Dreifachen des Startkapitals und höchstens auf 50 %. Abhilfe wäre ein Rückfluss (Löhne, Gewinnausschüttung an die Städte) oder eine kleinere Gebühr, das ist eine Designentscheidung für `master/central.py`.
-- Ohne Stress nimmt keine Firma Kredit auf und keine geht pleite; die Bank ist im Normalbetrieb passiv. Der Stresslauf deckt sie ab.
-- Die Bevölkerung wächst durch Geburten (14 % in 120 Tagen, 25 % in 240) bei sehr wenigen Todesfällen, die Arbeitsplätze wachsen nicht mit; über Monate Weltzeit steigt die Arbeitslosigkeit langsam. Für noch längere Läufe lohnen höhere Sterblichkeit oder wachsende Firmen (Investitionen der Chefs).
+- Erledigt (siehe Fortsetzung): Zentralfirmen-Rückfluss, Investitionskredite, Geburtendämpfung. Noch offen: Die Haushalte horten das zusätzliche Geld (Bedürfnisse sind gedeckt), die Firmenkassen schrumpfen langsam; eine Nachfrage, die mit dem Geld wächst (Sparen, Luxusgüter), fehlt.
+- Insolvenzen im Normalbetrieb sind selten (frühestens im zweiten Weltjahr); der Neugründer-Pfad hängt vom Bargeld einzelner Bürger ab.
+- Die Strom-Marge ist dünn (Amortisation 641 Tage); ein zweiter Stromanbieter (`welt-wettbewerb.toml`) macht die Versorgung robuster.
 - Die Aussagen gelten für die Regel-Chefs. Mit Sprachmodellen (Ollama) kann das Verhalten abweichen.

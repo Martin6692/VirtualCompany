@@ -63,7 +63,7 @@ def test_loan_creates_money_and_repays_it_with_interest(world, config):
     assert led.balance(SYSTEM_BANK) == bank_before - 500_000 + 500_000 + loan.interest_paid
     assert bank.balance_sheet()["zinsertrag"] == loan.interest_paid
     ok_ledger(world)
-    kinds = {t["kind"] for t in led.transactions(500)}
+    kinds = {r["kind"] for r in led.query("SELECT DISTINCT kind FROM transactions")}
     assert {"loan_disburse", "loan_repay", "loan_interest"} <= kinds
 
 
