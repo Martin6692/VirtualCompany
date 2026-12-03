@@ -32,6 +32,7 @@ CREDIT_COOLDOWN = 48          # Ticks zwischen zwei Kreditanträgen
 CREDIT_MIN = 1000             # kleinere Lücken (Cent) sind keinen Antrag wert
 EMA = 1 / 24
 PRICE_UP, PRICE_DOWN = 1.03, 0.96
+PRICE_FLOOR_STOCKED = 0.85    # bei vollem Lager darf der Preis bis zu diesem Anteil der Stückkosten fallen (Preiskampf-Bremse)
 
 
 class FirmNode(NodeBase):
@@ -329,7 +330,7 @@ class FirmNode(NodeBase):
                 elif ratio <= 0.3:
                     price = int(price * PRICE_DOWN)
             days_stock = holdings.get(g, 0) / max(0.1, self.sales.rate(g, self.tick) * 24)
-            floor = cost * (1.02 if days_stock < 3 else 0.6)
+            floor = cost * (1.02 if days_stock < 3 else PRICE_FLOOR_STOCKED)
             ceiling = self.config.goods[g].base_price * 6
             self.prices_ask[g] = int(max(1, floor, min(ceiling, price)))
 
