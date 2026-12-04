@@ -353,8 +353,8 @@ def test_silent_client_raises_a_warning_and_clears_when_it_returns(world, broker
     assert len(w) == 1 and w[0]["level"] == "warn" and w[0]["node"] == c.node_id and "antwortet nicht" in w[0]["text"]
     world.housekeeping()
     assert len(world.snapshot()["warnings"]) == 1           # nicht doppelt
-    c.ask_master(beat=True)                                 # Lebenszeichen
-    world.nodes[c.node_id].last_seen = time.time()
+    c.ask_master(beat=True)                                 # Lebenszeichen taut auch die Rolle auf
+    assert c.node_id not in world.frozen_nodes()
     world.housekeeping()
     texts = [x["text"] for x in world.snapshot()["warnings"]]
     assert len(texts) == 1 and "wieder da" in texts[0]

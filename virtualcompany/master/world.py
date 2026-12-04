@@ -507,6 +507,11 @@ class World(LifecycleMixin):
                 reply = self._wipe_message()            # er war beim Beenden nicht erreichbar
             elif data.get("beat") and node and data.get("node") == node:
                 reply = None                            # Lebenszeichen, nichts hat sich geändert
+                # Auch die Rolle lebt: eingefrorene Knoten bekommen keine Konten und senden daher von sich
+                # aus nichts. Ohne das taute z. B. ein Knoten nach langer Lobby nie wieder auf.
+                info = self.nodes.get(node)
+                if info is not None:
+                    info.last_seen = time.time()
             else:
                 reply = self._assignment_message(machine, node)
                 if node:
