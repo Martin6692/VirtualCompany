@@ -313,6 +313,11 @@ def create_app(world: World) -> Flask:
             return fail(str(e))
         return jsonify({"ok": True, "ask_id": ask_id})
 
+    @app.get("/api/console/<node>")
+    def console(node: str):
+        """Live-Mitschrift der Modellaufrufe eines Knotens (nur lesend)."""
+        return jsonify({"entries": world.console(node)})
+
     @app.get("/api/chat")
     def chat_history():
         return jsonify(world.conversation(request.args.get("node", ""), request.args.get("agent", "")))

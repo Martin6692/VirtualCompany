@@ -50,6 +50,7 @@ from virtualcompany.master.warnings import Warnings
 
 log = logging.getLogger(__name__)
 
+CONSOLE_KEEP = 6             # so viele Modellaufrufe je Knoten zeigt die KI-Konsole
 NODE_TIMEOUT = 30.0          # Sekunden ohne Nachricht -> offline
 INVARIANT_EVERY = 24         # Ticks zwischen zwei Ledger-Prüfungen
 MIN_TPS, MAX_TPS = 0.001, 50.0       # 0,001 Ticks/s = 1000 s je Tick (16 Echtminuten je Weltstunde bei 60-Minuten-Ticks)
@@ -63,6 +64,7 @@ class NodeInfo:
     id: str
     role: str = "?"
     last_seen: float = 0.0
+    console: dict = field(default_factory=dict)     # KI-Konsole: die letzten Modellaufrufe (nur im Speicher)
     paused: bool = False
     agents: list[str] = field(default_factory=list)
     status: dict[str, Any] = field(default_factory=dict)
@@ -646,6 +648,17 @@ class World(LifecycleMixin):
                           agent=data.get("agent"), tick=tick)
             return None
 
+        if typ == m.T_CONSOLE:
+            call = str(data.get("call", ""))[:40]
+            entry = node.console.setdefault(call, {"call": call, "ts": time.time()})
+            for key in ("who", "state", "prompt", "text", "error"):
+                if key in data:
+                    entry[key] = str(data[key])[-6000:]
+            entry["seconds"] = data.get("seconds")
+            while len(node.console) > CONSOLE_KEEP:
+                node.console.pop(next(iter(node.console)))
+            return None
+
         if typ == m.T_STATE:
             self._on_state(node.id, data)
             return None
@@ -843,6 +856,11 @@ class World(LifecycleMixin):
         status = node.status if node else {}
         mine = (status.get("cities") or {}).get(city_id)
         return {**{k: v for k, v in status.items() if k != "cities"}, **mine} if mine else status
+
+    def console(self, node_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            node = self.nodes.get(node_id)
+            return [dict(e) for e in node.console.values()] if node else []
 
     def snapshot(self) -> dict[str, Any]:
         now = time.time()

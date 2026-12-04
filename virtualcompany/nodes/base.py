@@ -40,6 +40,8 @@ class NodeBase:
     def __init__(self, broker: Broker, node_id: str, config: Config, llm: Chatter | None = None,
                  bench: dict[str, Any] | None = None, background_thinking: bool = True):
         self.llm = llm
+        if llm is not None and hasattr(llm, "observer"):
+            llm.observer = self._console           # Live-Mitschrift für die Anzeige am Client
         # Denk-Planer (common/thinkbudget.py, docs/07): Modellaufrufe im Hintergrund-Thread, nie im Tick.
         # Budget aus config.think_budget_per_hour oder der Messung dieses PCs (bench: tokens_per_s).
         self.thinker = Thinker(llm_available=llm is not None, background=background_thinking,
@@ -90,6 +92,9 @@ class NodeBase:
 
     def log(self, text: str, agent: str | None = None, level: str = "info") -> None:
         self.send(m.T_LOG, {"text": text, "agent": agent, "level": level})
+
+    def _console(self, event: dict[str, Any]) -> None:
+        self.send(m.T_CONSOLE, event)
 
     # --- Empfangen -------------------------------------------------------------
     def _dispatch_tick(self, _ch: str, msg: dict[str, Any]) -> None:

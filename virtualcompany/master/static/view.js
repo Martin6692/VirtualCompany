@@ -282,6 +282,22 @@
     };
   }
 
+  // --- KI-Konsole: nur Anzeige, läuft von selbst mit ------------------------------
+  async function renderConsole(node) {
+    const box = $("console");
+    const { entries } = await VC.getJSON(`/api/console/${encodeURIComponent(node)}`);
+    const out = entries.map((c) => {
+      const time = new Date(c.ts * 1000).toLocaleTimeString("de-DE");
+      const end = c.state === "running" ? `▌  … rechnet seit ${c.seconds ?? 0} s`
+        : c.state === "error" ? `\n✖ Fehler: ${c.error || "unbekannt"}` : `\n✔ fertig nach ${c.seconds} s`;
+      return `── ${time}  ${c.who}\n> ${c.prompt || ""}\n< ${c.text || ""}${end}`;
+    });
+    if (!entries.some((c) => c.state === "running")) out.push("· kein Modell rechnet gerade (Alltag läuft nach Regeln)");
+    const text = out.join("\n");
+    if (box.textContent !== text) box.textContent = text;
+    box.scrollTop = box.scrollHeight;
+  }
+
   // --- Meldungen -----------------------------------------------------------------
   function banner(text, cls) {
     const b = $("banner");
@@ -321,6 +337,7 @@
     drawCharts(v);
 
     buildChat(e.node);
+    renderConsole(e.node).catch(() => {});
     renderPeople(e);
     VC.setHtml($("tasks"), list(e.status?.tasks || [], "keine Meldung"));
     VC.setHtml($("events"), v.events.length ? v.events.map((x) =>

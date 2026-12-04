@@ -237,6 +237,10 @@ body.kiosk { font-size: 1.06rem; }
 .kiosk-head h1 { font-size: 2.3rem; line-height: 1.1; }
 .kiosk-kind { color: var(--muted); text-transform: uppercase; letter-spacing: .12em; font-size: .8rem; font-weight: 650; display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
 .kiosk-clock { text-align: right; margin-left: auto; }
+.kiosk-console { flex: 1 1 18rem; min-width: 0; height: 9rem; overflow: hidden; pointer-events: none;
+                 padding: .4rem .6rem; background: #05080c; border: 1px solid var(--line); border-radius: 8px;
+                 font: .7rem/1.35 ui-monospace, "DejaVu Sans Mono", monospace; color: #7ee2a0;
+                 white-space: pre-wrap; overflow-wrap: anywhere; }
 .kiosk-clock .simtime { font-size: 1.9rem; font-weight: 700; }
 .kiosk-main { padding: 1.2rem 1.6rem 3rem; display: flex; flex-direction: column; gap: 1.2rem; max-width: 140rem; margin: 0 auto; }
 .kiosk .kpis { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
@@ -272,6 +276,7 @@ body.offline .kiosk-main, body.offline .panel { opacity: .6; filter: grayscale(.
 .chat-form input { flex: 1; min-width: 0; }
 .prices-note { font-size: .85rem; }
 @media (max-width: 680px) {
+  .kiosk-console { flex-basis: 100%; order: 3; }
   .kiosk-head { padding: .8rem 1rem; } .kiosk-head h1 { font-size: 1.6rem; } .kiosk-main { padding: 1rem; }
   .kiosk .kpi .value { font-size: 1.6rem; }
   .kpis, .kiosk .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }

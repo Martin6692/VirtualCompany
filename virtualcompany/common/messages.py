@@ -43,6 +43,7 @@ def ch_control(node: str) -> str:
 T_HELLO = "hello"          # {role, agents}
 T_STATUS = "status"        # {tasks, agents, ...} frei, wird in der Ansicht gezeigt
 T_LOG = "log"              # {text, level, agent}
+T_CONSOLE = "console"      # {call, who, state, prompt?, text, seconds}: Live-Mitschrift eines Modellaufrufs
 T_ORDER = "order"          # {account, good, side: buy|sell, qty, limit, ttl}
 T_CANCEL = "cancel"        # {account, order_id}
 T_PRODUCE = "produce"      # {account, recipe, runs}

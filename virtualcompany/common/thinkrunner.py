@@ -22,6 +22,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from virtualcompany.common.console import llm_label
 from virtualcompany.common.thinkbudget import Task, ThinkPlanner, decisions_per_world_hour
 
 log = logging.getLogger(__name__)
@@ -146,7 +147,9 @@ class Thinker:
             if task is None:
                 return
             try:
-                self._done.put((task, task.payload.run(), False))
+                with llm_label(f"{task.who} · {task.kind}"):
+                    value = task.payload.run()
+                self._done.put((task, value, False))
             except Exception:
                 log.warning("Denkauftrag %s fehlgeschlagen, Regel greift", task.kind, exc_info=True)
                 self._done.put((task, None, True))

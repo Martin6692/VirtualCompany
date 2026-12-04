@@ -17,6 +17,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from virtualcompany.common.console import llm_label
 from virtualcompany.common.config import Config
 from virtualcompany.firm.llm import LLMError, OllamaClient
 from virtualcompany.firm.planner import Planner
@@ -256,12 +257,13 @@ class OllamaStrategist:
     def review(self, ctx: FirmContext) -> Review:
         base = self.fallback.review(ctx)
         try:
-            raw = self._chat([{"role": "system", "content": SYSTEM_PROMPT},
-                              {"role": "user", "content": self._prompt(ctx, base)}])
-            data = json.loads(raw)
-            if not isinstance(data, dict):
-                raise ValueError("Antwort ist kein JSON-Objekt")
-            return self._merge(ctx, base, data)
+            with llm_label("chef · Geschäftsplanung"):
+                raw = self._chat([{"role": "system", "content": SYSTEM_PROMPT},
+                                  {"role": "user", "content": self._prompt(ctx, base)}])
+                data = json.loads(raw)
+                if not isinstance(data, dict):
+                    raise ValueError("Antwort ist kein JSON-Objekt")
+                return self._merge(ctx, base, data)
         except (LLMError, ValueError, TypeError, KeyError) as e:
             log.warning("Sprachmodell unbrauchbar (%s) – Regeln übernehmen", e)
             base.note += f" (Modell nicht verfügbar: {str(e)[:80]})"

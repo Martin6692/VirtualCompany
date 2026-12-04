@@ -15,6 +15,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Protocol
 
+from virtualcompany.common.console import llm_label
+
 log = logging.getLogger(__name__)
 MAX_QUESTION = 500
 MAX_ANSWER = 700
@@ -245,7 +247,8 @@ def answer(p: Persona, question: str, history: list[tuple[str, str]], clock: str
     question = question.strip()[:MAX_QUESTION]
     if llm is not None:
         try:
-            text = clean(llm.chat(llm_prompt(p, question, history, clock), json_mode=False))
+            with llm_label(f"{p.agent} · Gespräch"):
+                text = clean(llm.chat(llm_prompt(p, question, history, clock), json_mode=False))
             if text:
                 return text, "modell"
         except Exception as e:  # LLMError, Zeitüberschreitung ...
