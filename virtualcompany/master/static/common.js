@@ -26,7 +26,7 @@ const VC = (() => {
     if (!iso) return "–";
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return "–";
-    return `${DAYS[d.getDay()]} ${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ` +
+    return `${DAYS[d.getDay()]} ${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${String(d.getFullYear()).padStart(4, "0")} ` +
            `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
   // Weltzeit eines Ticks aus dem aktuellen Stand (iso/tick) und Minuten je Tick
