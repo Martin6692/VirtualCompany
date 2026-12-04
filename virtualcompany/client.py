@@ -212,9 +212,20 @@ class Client:
             if not self.model:
                 self.model = name
             log.info("Modell %s vom Master geholt", entry.get("file"))
+            self.measure_model(name)
         except (ModelError, NotIntranetError, OSError, subprocess.SubprocessError) as e:
             log.error("Modell vom Master nicht verfügbar: %s", e)
             self._notes.append(("warning", f"Modell {entry.get('file')} konnte nicht geholt werden: {e}"))
+
+    def measure_model(self, name: str) -> None:
+        """Tempo mit dem geladenen Modell nachmessen. Beim Start gibt es nur eine Schätzung (das Modell fehlt
+        noch); die ist so vorsichtig, dass das Denkbudget auf 0 abrunden kann und nie ein Modell gefragt wird."""
+        info = hardware_info(name, self.ollama_url)
+        if info.get("bench_source") == "ollama":
+            self.hardware.update(info)
+            log.info("Gemessen mit %s: %s Token/s", name, info.get("tokens_per_s"))
+        else:
+            log.warning("Tempo mit %s nicht messbar, es bleibt bei der Schätzung", name)
 
     def _apply(self, a: dict[str, Any]) -> None:
         if not a.get("ok"):
