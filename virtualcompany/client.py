@@ -313,7 +313,9 @@ class Client:
             return
         if a is not None:
             self._apply(a)
-        self.ask_master(beat=self.node is not None)
+        # Auf eine Absage nicht sofort wieder fragen: die Antwort weckt die Schleife, und sie liefe ohne Pause im Kreis.
+        if a is None or a.get("ok"):
+            self.ask_master(beat=self.node is not None)
 
     def run(self) -> None:
         self.connect()
